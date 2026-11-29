@@ -164,6 +164,31 @@ describe('Page « Modifier le scénario »', () => {
     expect(router.state.location.pathname).toBe('/scenarios/sc-1/edit')
   })
 
+  it('mode stress : changer la vitesse de montée active « Enregistrer » et l’enregistre sans lancer', async () => {
+    const stress = scenario({ loadMode: 'STRESS', stressRampStep: 1, virtualUsers: 1, durationSeconds: null, iterations: null })
+    scenarios.getById.mockResolvedValue(stress)
+    scenarios.updateFull.mockImplementation((_id, body) => Promise.resolve({ scenario: scenario({ ...stress, stressRampStep: body.scenario.stressRampStep }),
+      steps: [step('st-1', 1, 'Virement', '/api/transfers/national'), step('st-2', 2, 'Modifier', '/api/transfers/:transferId')] }))
+    renderEdit()
+    expect(await screen.findByText('Modifier le scénario')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Charge & résumé/ }))
+    expect(button(/^.*Enregistrer$/).disabled).toBe(true)
+    expect(button(/^.*Lancer$/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /Réglage avancé : vitesse de montée/ }))
+    fireEvent.change(screen.getByLabelText(/Vitesse de montée/), { target: { value: '40' } })
+    expect(within(screen.getByRole('button', { name: /Charge & résumé/ })).getByText('Modifié')).toBeTruthy()
+    expect(button(/^.*Enregistrer$/).disabled).toBe(false)
+    expect(button(/Enregistrer et lancer/)).toBeTruthy()
+
+    fireEvent.click(button(/^.*Enregistrer$/))
+    await waitFor(() => expect(scenarios.updateFull).toHaveBeenCalled())
+    expect(scenarios.updateFull.mock.calls[0][1].scenario).toMatchObject({ loadMode: 'STRESS', stressRampStep: 40 })
+    expect(execute).not.toHaveBeenCalled()
+    await waitFor(() => expect(button(/^.*Enregistrer$/).disabled).toBe(true))
+    expect(screen.queryByRole('dialog', { name: /Lancer un test/ })).toBeNull()
+  })
+
   it('message clair si le scénario n’existe pas', async () => {
     scenarios.getById.mockRejectedValue(new ApiError('introuvable', 404))
     renderEdit()

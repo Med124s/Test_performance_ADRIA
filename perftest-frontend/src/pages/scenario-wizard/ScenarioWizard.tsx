@@ -69,11 +69,11 @@ function sectionSnapshots(info: ScenarioInfo, steps: DraftStep[], load: LoadConf
     JSON.stringify([info.applicationId, info.name.trim(), info.description.trim()]),
     JSON.stringify([steps.map(({ uid, backendId, ...rest }) => rest), info.csvData, info.csvDistribution, info.variables]),
     '',
-    // Charge, détail des requêtes et seuils de réussite.
+    // Charge, détail des requêtes, seuils de réussite, mode de charge et vitesse de montée du mode stress.
     JSON.stringify([loadValues, info.requestDetailMode ?? null, info.maxErrorRatePercent ?? null, info.maxP95Ms ?? null,
       info.errorBrakeRatePercent ?? null, info.errorBrakeRatePercent ? info.errorBrakeWindowSeconds ?? null : null,
       info.throttleOn429 ?? null, info.throttleDefaultDelaySeconds ?? null, info.throttleMaxRetries ?? null,
-      info.thinkTimeVariationPercent ?? null, info.loadMode ?? 'MANUAL']),
+      info.thinkTimeVariationPercent ?? null, info.loadMode ?? 'MANUAL', info.stressRampStep?.trim() ?? '']),
   ]
 }
 
