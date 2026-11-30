@@ -467,6 +467,10 @@ Le script affiche les options retenues, mots de passe masqués. Il refuse de dé
     - « Réussie » avec la note « aucune rupture détectée jusqu'à X VU / Y req/s » si une limite du serveur est atteinte d'abord ;
     - « Échouée » si l'application ne tient pas la mesure de référence (moins de 30 réponses en 30 s) ;
     - « Annulée », non concluant, si le CPU de LoadPilot dépasse `LOADPILOT_INJECTOR_CPU_WARNING_PERCENT` sur 3 lectures avant tout signe de rupture.
+  - **Lecture du résultat** (carte de résultat, rapport, PDF ; calculée par le serveur à partir des mesures, quelle que soit l'application cible) :
+    - une phrase de synthèse à présenter telle quelle, par exemple « L'application tient jusqu'à environ 63 req/s (± 5 req/s) avec 33 utilisateurs virtuels. Au-delà, les temps de réponse sont multipliés par 3,1 (P95 942 ms contre 308 ms à la mesure de référence). » ; sans rupture, la capacité est donnée comme une borne basse ;
+    - la précision accolée au point de rupture, et une alerte si elle dépasse 20 % de sa valeur, avec la vitesse de montée à viser ;
+    - le P95 rapporté à la référence (×N, avec les deux valeurs en ms) et le débit obtenu en % du débit offert moyen de la même fenêtre (non affiché pour les tests passés avant cette mesure).
   - **Conservation** : le résultat est enregistré avec l'exécution (gardé après la purge), marqué sur le graphique et dans le PDF.
   - **Conditions** : un test de stress tourne **seul** sur le serveur, ne se met pas en pause et ne se planifie pas. Les seuils de réussite et le frein automatique du scénario ne s'appliquent pas.
   - **Portée** : la montée s'arrête aux limites en vigueur (Paramètres > Système, plafonnées par `LOADPILOT_MAX_VUS_PER_EXECUTION`, `LOADPILOT_MAX_TARGET_RPS` et `LOADPILOT_MAX_DURATION_SECONDS`). Pour chercher la rupture plus haut sur un serveur plus puissant, il faut relever ces plafonds **et** la limite dans Paramètres > Système, et augmenter `LOADPILOT_JVM_MAX_MEMORY`.

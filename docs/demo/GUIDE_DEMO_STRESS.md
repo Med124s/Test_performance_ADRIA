@@ -105,10 +105,12 @@ Fin du test : statut **« Seuils dépassés »**, raison sous le badge « Point 
 
 **Voir le rapport** :
 
-- encadré **POINT DE RUPTURE** : critère(s), début de l'anomalie et confirmation, utilisateurs virtuels, débit offert et obtenu, vitesse de montée et précision (± 5 req/s), P95 comparé à la référence, taux de refus ;
+- encadré **POINT DE RUPTURE** : titre « Point de rupture vers 63 req/s (± 5 req/s) », puis une **phrase de synthèse** à lire telle quelle (« L'application tient jusqu'à environ 63 req/s (± 5 req/s) avec 33 utilisateurs virtuels. Au-delà, les temps de réponse sont multipliés par 3,1… ») ;
+- détail : critère(s), début de l'anomalie et confirmation, utilisateurs virtuels, débit obtenu en % du débit offert moyen de la fenêtre, vitesse de montée et précision, P95 avec ×N et les deux valeurs en ms, taux de refus ;
+- si la précision dépasse 20 % de la valeur (montée rapide, ou rupture à faible charge), une alerte propose une vitesse de montée plus lente ;
 - le niveau de charge rapporté est celui du **début** de l'anomalie, pas celui du moment où le test s'est arrêté ;
 - graphique « Utilisateurs, débit et temps de réponse » : **zone verte** = mesure de référence, **ligne orange** = début de la rupture, **ligne rouge** = confirmation ;
-- export **PDF** : mêmes informations, repères sur les graphiques, conclusion qui commence par le point de rupture.
+- export **PDF** : même synthèse sous le badge de statut et en tête de la conclusion, mêmes informations, repères sur les graphiques ; le PDF de série ajoute par essai la confirmation, le ×N, le débit en % et les refus.
 
 ## Partie E — Variantes et règles du mode
 
