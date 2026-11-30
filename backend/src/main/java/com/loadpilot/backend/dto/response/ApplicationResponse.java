@@ -20,6 +20,8 @@ public record ApplicationResponse(
         Instant archivedAt,
         ApplicationMonitoringResponse monitoring,
         /** Proxy pour joindre l'application, sans le mot de passe. */
-        ApplicationNetworkResponse network
+        ApplicationNetworkResponse network,
+        /** Protection CSRF (aucun secret). */
+        ApplicationCsrfResponse csrf
 ) {
 }

@@ -229,4 +229,7 @@
     <!-- Debit offert moyen de la fenetre du point de rupture - voir changes/046-breakpoint-window-offered-rps.xml. -->
     <include file="db/changelog/changes/046-breakpoint-window-offered-rps.xml"/>
 
+    <!-- Protection CSRF d'une application - voir changes/047-application-csrf.xml. -->
+    <include file="db/changelog/changes/047-application-csrf.xml"/>
+
 </databaseChangeLog>

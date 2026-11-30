@@ -137,6 +137,30 @@ public class Application {
     @Convert(converter = EncryptedStringConverter.class)
     private String proxyPassword;
 
+    /** Protection CSRF (voir service.auth.ApplicationCsrfSupport) : endpoint GET qui fournit le jeton ; null = desactivee. */
+    @Column(name = "csrf_fetch_path", length = 1000)
+    private String csrfFetchPath;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "csrf_token_source")
+    private com.loadpilot.backend.enums.CsrfTokenSource csrfTokenSource;
+
+    /** Nom d'en-tete, nom de cookie, chemin JSON ou selecteur CSS, selon csrfTokenSource. */
+    @Column(name = "csrf_token_location", length = 500)
+    private String csrfTokenLocation;
+
+    /** En-tete qui porte le jeton dans les requetes. */
+    @Column(name = "csrf_header_name")
+    private String csrfHeaderName;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "csrf_methods")
+    private com.loadpilot.backend.enums.CsrfMethods csrfMethods;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "csrf_scope")
+    private com.loadpilot.backend.enums.CsrfScope csrfScope;
+
     /** Utilisateur qui a cree l'application. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by", nullable = false, updatable = false)

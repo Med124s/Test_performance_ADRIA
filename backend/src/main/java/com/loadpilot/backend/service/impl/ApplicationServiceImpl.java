@@ -58,6 +58,7 @@ public class ApplicationServiceImpl implements ApplicationService {
     private final com.loadpilot.backend.service.monitoring.MonitoringSupport monitoringSupport;
     private final com.loadpilot.backend.service.monitoring.ResourceMonitor resourceMonitor;
     private final com.loadpilot.backend.service.http.NetworkSupport networkSupport;
+    private final com.loadpilot.backend.service.auth.ApplicationCsrfSupport csrfSupport;
 
     @Value("${app.availability.timeout-seconds:5}")
     private long timeoutSeconds;
@@ -74,6 +75,8 @@ public class ApplicationServiceImpl implements ApplicationService {
             monitoringSupport.apply(request.monitoring(), application);
             // Reseau non precise : « Aucun proxy » pour une nouvelle application (voir NetworkSupport.applyOnCreate).
             networkSupport.applyOnCreate(request.network(), application);
+            // Protection CSRF apres l'authentification : la portee partagee et l'en-tete en dependent.
+            csrfSupport.apply(request.csrf(), application, true);
 
             // saveAndFlush : createdAt / updatedAt sont renseignes au flush.
             Application saved = applicationRepository.saveAndFlush(application);
@@ -154,6 +157,7 @@ public class ApplicationServiceImpl implements ApplicationService {
             authSupport.apply(request.auth(), application, false);
             monitoringSupport.apply(request.monitoring(), application);
             networkSupport.apply(request.network(), application);
+            csrfSupport.apply(request.csrf(), application, false);
             // Toute modification invalide le resultat du dernier test.
             application.setStatus(null);
             application.setStatusMessage(null);

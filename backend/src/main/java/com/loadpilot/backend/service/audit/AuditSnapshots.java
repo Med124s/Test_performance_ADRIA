@@ -49,6 +49,25 @@ public final class AuditSnapshots {
                 com.loadpilot.backend.service.http.TlsTrust.describe(a.getTlsCaCertificate());
         m.put("Autorités de certification TLS", cas.isEmpty() ? null
                 : String.join(" ; ", cas.stream().map(com.loadpilot.backend.service.http.TlsTrust.CertificateInfo::subject).toList()));
+        // Protection CSRF : chemins et noms seulement, jamais de jeton.
+        boolean csrf = a.getCsrfFetchPath() != null;
+        m.put("Protection CSRF", csrf ? "Activée" : "Désactivée");
+        m.put("Jeton CSRF : récupération", csrf ? "GET " + a.getCsrfFetchPath() : null);
+        m.put("Jeton CSRF : lu dans", csrf && a.getCsrfTokenSource() != null ? switch (a.getCsrfTokenSource()) {
+            case HEADER -> "en-tête " + a.getCsrfTokenLocation();
+            case COOKIE -> "cookie " + a.getCsrfTokenLocation();
+            case JSON -> "JSON " + a.getCsrfTokenLocation();
+            case HTML -> "HTML " + a.getCsrfTokenLocation();
+        } : null);
+        m.put("Jeton CSRF : envoyé dans", csrf ? "en-tête " + a.getCsrfHeaderName() : null);
+        m.put("Jeton CSRF : requêtes", csrf && a.getCsrfMethods() != null ? switch (a.getCsrfMethods()) {
+            case WRITES -> "Écritures (POST, PUT, PATCH, DELETE)";
+            case ALL -> "Toutes";
+        } : null);
+        m.put("Jeton CSRF : portée", csrf && a.getCsrfScope() != null ? switch (a.getCsrfScope()) {
+            case VIRTUAL_USER -> "Par utilisateur virtuel";
+            case SHARED -> "Partagée (session de la Connexion auto)";
+        } : null);
         return m;
     }
 

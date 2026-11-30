@@ -30,8 +30,17 @@ public record ApplicationRequest(
 
         /** Optionnel : absent = proxy global a la creation, reseau inchange a la mise a jour. */
         @Valid
-        ApplicationNetworkRequest network
+        ApplicationNetworkRequest network,
+
+        /** Optionnel : absent = protection CSRF desactivee a la creation, inchangee a la mise a jour. */
+        @Valid
+        ApplicationCsrfRequest csrf
 ) {
+
+    public ApplicationRequest(String name, String description, String url, ApplicationAuthRequest auth,
+            ApplicationMonitoringRequest monitoring, ApplicationNetworkRequest network) {
+        this(name, description, url, auth, monitoring, network, null);
+    }
 
     public ApplicationRequest(String name, String description, String url, ApplicationAuthRequest auth,
             ApplicationMonitoringRequest monitoring) {

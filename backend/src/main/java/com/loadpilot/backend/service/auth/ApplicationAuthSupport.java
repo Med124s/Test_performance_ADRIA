@@ -21,11 +21,11 @@ import org.springframework.stereotype.Component;
 public class ApplicationAuthSupport {
 
     /** Nom d'en-tete HTTP valide (token RFC 7230). */
-    private static final Pattern HEADER_NAME = Pattern.compile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$");
+    static final Pattern HEADER_NAME = Pattern.compile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$");
     /** Nom de parametre de requete : ni espace ni separateur d'URL. */
     private static final Pattern QUERY_NAME = Pattern.compile("^[^\\s&=?#]+$");
     /** Sous-ensemble supporte par JsonPathExtractor : segments separes par des points, index de tableau [n] optionnels. */
-    private static final Pattern JSON_PATH = Pattern.compile(
+    static final Pattern JSON_PATH = Pattern.compile(
             "^(\\$\\.?)?(?:[A-Za-z0-9_-]+|\\[\\d{1,9}])(?:\\[\\d{1,9}])*(\\.[A-Za-z0-9_-]+(?:\\[\\d{1,9}])*)*$");
     private static final Pattern WHITESPACE = Pattern.compile("\\s");
     private static final Pattern LINE_BREAK = Pattern.compile("[\\r\\n\\x00]");
@@ -172,6 +172,19 @@ public class ApplicationAuthSupport {
             return ApplicationAuthSpec.none();
         }
         return new ApplicationAuthSpec(application.getAuthType(), read(application.getAuthConfig()));
+    }
+
+    /** En-tete qui porte l'authentification de l'application (null : aucune, ou cle API en parametre d'URL). */
+    String authHeaderName(Application application) {
+        if (application.getAuthType() == null) return null;
+        ApplicationAuthConfig c = read(application.getAuthConfig());
+        return switch (application.getAuthType()) {
+            case BEARER_TOKEN, BASIC -> "Authorization";
+            case API_KEY -> c.apiKeyLocation() == ApiKeyLocation.QUERY ? null : c.apiKeyName();
+            case LOGIN_TOKEN -> c.tokenHeaderName() == null || c.tokenHeaderName().isBlank()
+                    ? ApplicationAuthConfig.DEFAULT_TOKEN_HEADER : c.tokenHeaderName();
+            case NONE -> null;
+        };
     }
 
     /** Resout l'authentification (connexion comprise pour LOGIN_TOKEN). */

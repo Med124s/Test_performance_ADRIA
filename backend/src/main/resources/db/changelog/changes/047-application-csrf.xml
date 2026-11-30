@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+        Protection CSRF d'une application (voir service.auth.ApplicationCsrfSupport) : colonnes ADDITIONNELLES et
+        NULLABLES, independantes du type d'authentification. csrf_fetch_path NULL = protection desactivee (comportement
+        d'avant). Aucune valeur secrete (chemins et noms seulement), donc non chiffrees.
+
+        application.csrf_fetch_path     : endpoint GET de l'application qui fournit le jeton (chemin fixe, ex. /api/csrf)
+        application.csrf_token_source   : ou lire le jeton - HEADER, COOKIE, JSON ou HTML
+        application.csrf_token_location : nom d'en-tete, nom de cookie, chemin JSON ou selecteur CSS
+        application.csrf_header_name    : en-tete qui porte le jeton dans les requetes (ex. X-CSRF-Token)
+        application.csrf_methods        : requetes concernees - WRITES (POST, PUT, PATCH, DELETE) ou ALL
+        application.csrf_scope          : VIRTUAL_USER (jeton de chaque utilisateur virtuel) ou SHARED (session de la Connexion auto)
+    -->
+    <changeSet id="047-application-csrf" author="loadpilot">
+        <addColumn tableName="application">
+            <column name="csrf_fetch_path" type="VARCHAR(1000)"/>
+            <column name="csrf_token_source" type="VARCHAR(10)"/>
+            <column name="csrf_token_location" type="VARCHAR(500)"/>
+            <column name="csrf_header_name" type="VARCHAR(255)"/>
+            <column name="csrf_methods" type="VARCHAR(10)"/>
+            <column name="csrf_scope" type="VARCHAR(20)"/>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>
