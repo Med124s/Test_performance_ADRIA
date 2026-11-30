@@ -87,7 +87,7 @@ class ExecutionVerdictTest {
 
     private static final BreakpointDetector.Breakpoint BREAKPOINT = new BreakpointDetector.Breakpoint(
             java.util.Set.of(BreakpointDetector.Criterion.RESPONSE_TIME), 45, 60, 12, 20.0, 19.5, 400L, 100L, 0.0,
-            "Point de rupture vers 20 req/s offertes et 12 utilisateur(s) virtuel(s), à 45 s du début : P95 de 400 ms.");
+            "Point de rupture vers 20 req/s offertes et 12 utilisateur(s) virtuel(s), à 45 s du début : P95 de 400 ms.", 22.0);
 
     @Test
     void stressVerdict_followsTheBreakpoint_notTheScenarioThresholds() {

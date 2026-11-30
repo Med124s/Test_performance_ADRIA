@@ -31,7 +31,7 @@ class SeriesPdfTest {
 
     private static StressSeriesResponse.Run rupture(int index, double rps, int vus) {
         StressResultResponse stress = new StressResultResponse(StressOutcome.BREAKPOINT, null, null, vus + 5, rps + 15,
-                List.of("RESPONSE_TIME"), 100, 115, vus, rps, rps - 4, 942L, 308L, 0.0, 1);
+                List.of("RESPONSE_TIME"), 100, 115, vus, rps, rps - 4, 942L, 308L, 0.0, 1, rps + 2);
         return new StressSeriesResponse.Run(index, "e" + index, ExecutionStatus.THRESHOLDS_EXCEEDED, START.plusSeconds(150L * index),
                 115_000L, stress);
     }
@@ -51,7 +51,9 @@ class SeriesPdfTest {
         assertThat(text).contains("Point de rupture consolidé").contains("Point de rupture confirmé")
                 .contains("Point de rupture confirmé autour de 63 req/s, entre 60 et 66 req/s sur 3 essais");
         assertThat(text).contains("± 5 req/s");
-        assertThat(text).contains("Rupture vers 60 req/s").contains("942 ms (308 ms)").contains("temps de réponse (P95)");
+        assertThat(text).contains("Rupture vers 60 req/s").contains("942 ms (×3,1 ; réf. 308 ms)").contains("temps de réponse (P95)");
+        // Debut et confirmation, debit en % de l'offert moyen de la fenetre (56 / 62 req/s), refus.
+        assertThat(text).contains("100 s (115 s)").contains("56 req/s (90 %)").contains("Refus").contains("×N : P95 rapporté");
         assertThat(text).contains("Méthode").contains("au plus 20 %").contains("ce n'est pas un intervalle de confiance statistique");
     }
 
@@ -59,7 +61,7 @@ class SeriesPdfTest {
     void interruptedSeries_showsWhyItStopped() throws Exception {
         StressSeriesResponse.Run failed = new StressSeriesResponse.Run(2, "e2", ExecutionStatus.FAILED, START, 40_000L,
                 new StressResultResponse(StressOutcome.BASELINE_UNUSABLE, null, null, 1, 2.0, List.of(), null, null, null, null, null,
-                        null, null, null, 1));
+                        null, null, null, 1, null));
         List<StressSeriesResponse.Run> runs = List.of(rupture(1, 63, 33), failed);
         StressSeriesSummary summary = StressSeriesSummary.of(List.of(new StressSeriesSummary.Run(StressOutcome.BREAKPOINT, 63.0, 78.0, 1),
                 new StressSeriesSummary.Run(StressOutcome.BASELINE_UNUSABLE, null, 2.0, 1)));
@@ -69,7 +71,7 @@ class SeriesPdfTest {
         String text = text(new SeriesPdfWriter().write(new SeriesPdfWriter.Data(series, ZoneId.of("UTC"), START.plusSeconds(600))));
 
         assertThat(text).contains("Interrompue").contains("Essai 2/3 échoué : Baseline impossible.");
-        assertThat(text).contains("Non confirmé").contains("un seul essai concluant");
+        assertThat(text).contains("Point de rupture non confirmé").contains("un seul essai concluant");
         assertThat(text).contains("Mesure de référence impossible");
     }
 }

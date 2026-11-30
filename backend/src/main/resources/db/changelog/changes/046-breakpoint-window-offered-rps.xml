@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+        Debit offert moyen sur la premiere fenetre anormale d'un test de stress (la base du critere de debit).
+
+        execution.breakpoint_window_offered_rps : compare au debit obtenu de la meme fenetre (breakpoint_throughput_rps) ;
+                                                  breakpoint_offered_rps reste le debit offert au debut de la fenetre.
+                                                  NULL pour les tests passes avant cette colonne : pas de pourcentage affiche.
+    -->
+    <changeSet id="046-breakpoint-window-offered-rps" author="loadpilot">
+        <addColumn tableName="execution">
+            <column name="breakpoint_window_offered_rps" type="DOUBLE PRECISION"/>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

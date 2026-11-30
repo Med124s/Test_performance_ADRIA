@@ -62,17 +62,9 @@ public final class ReportConclusion {
         return out;
     }
 
-    /** Test de stress : point de rupture, aucune rupture jusqu'aux limites, ou raison de l'absence de resultat. */
+    /** Test de stress : la synthese du resultat, la meme qu'en tete du rapport et dans l'interface. */
     private static String stressLine(ExecutionReportResponse r) {
-        var stress = r.stress();
-        if (stress.outcome() == null) return "Test de stress interrompu avant une conclusion : les résultats sont partiels.";
-        return switch (stress.outcome()) {
-            case BREAKPOINT -> "Point de rupture atteint vers " + PdfText.rps(stress.offeredRps()) + " offertes et "
-                    + (stress.virtualUsers() == null ? "?" : PdfText.integer(stress.virtualUsers())) + " utilisateur(s) virtuel(s) : "
-                    + String.join(", ", stress.criteria().stream().map(ReportPdfWriter::criterionLabel).toList()) + ".";
-            case NO_BREAKPOINT, BASELINE_UNUSABLE, INCONCLUSIVE -> stress.message() != null ? stress.message()
-                    : "Test de stress terminé : " + ReportPdfWriter.stressEnd(stress) + ".";
-        };
+        return r.stress().summary();
     }
 
     private static String resultLine(ExecutionReportResponse r, ExecutionReportResponse.Thresholds th) {

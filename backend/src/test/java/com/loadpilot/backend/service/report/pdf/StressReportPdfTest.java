@@ -29,6 +29,13 @@ class StressReportPdfTest {
         assertThat(text).contains("Utilisateurs virtuels (pic)").doesNotContain("Ramp-up");
         assertThat(text).contains("Point de rupture vers 182 req/s offertes");
         assertThat(text).contains("Mesure au début de l’anomalie").contains("temps de réponse (P95)");
+        // Synthese en tete du resultat ; precision collee a la valeur ; P95 rapporte a la reference ; debit en % de l'offert.
+        assertThat(text).contains("L'application tient jusqu'à environ 182 req/s (± 5 req/s) avec 57 utilisateurs virtuels. "
+                + "Au-delà, les temps de réponse sont multipliés par 4,1 (P95 1 240 ms contre 300 ms à la mesure de référence).");
+        assertThat(text).contains("182 req/s offertes (± 5 req/s)").contains("1 240 ms, ×4,1 la référence (300 ms)")
+                .contains("171,5 req/s, soit 93 % des 184 req/s offertes en moyenne sur la fenêtre");
+        // Precision suffisante (± 5 pour 182 req/s) : pas d'alerte.
+        assertThat(text).doesNotContain("Précision faible");
         // Libelles des graphiques dessines dans l'image : seule la note qui les explique est du texte.
         assertThat(text).contains("Zone verte : mesure de référence");
         // Pas de tableau de seuils : sans objet en mode stress.
@@ -57,12 +64,12 @@ class StressReportPdfTest {
     }
 
     @Test
-    void conclusion_startsWithTheBreakpoint() {
+    void conclusion_startsWithTheSynthesis() {
         var data = ReportPdfSamples.stressData();
         var lines = ReportConclusion.lines(data.report(), data.timeline());
 
-        assertThat(lines.get(0).replaceAll("[\\u00A0\\u202F]", " "))
-                .isEqualTo("Point de rupture atteint vers 182 req/s offertes et 57 utilisateur(s) virtuel(s) : temps de réponse (P95).");
+        assertThat(lines.get(0)).isEqualTo(data.report().stress().summary());
+        assertThat(lines.get(0).replaceAll("[\\u00A0\\u202F]", " ")).startsWith("L'application tient jusqu'à environ 182 req/s (± 5 req/s)");
         assertThat(lines.get(1)).contains("montée jusqu’à 64 utilisateur(s) virtuel(s)");
     }
 }

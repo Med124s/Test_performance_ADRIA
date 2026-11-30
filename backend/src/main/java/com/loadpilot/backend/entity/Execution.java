@@ -232,6 +232,10 @@ public class Execution {
     @Column(name = "breakpoint_throughput_rps")
     private Double breakpointThroughputRps;
 
+    /** Debit offert moyen sur la fenetre du debut de l'anomalie (base du critere de debit) ; null avant 046. */
+    @Column(name = "breakpoint_window_offered_rps")
+    private Double breakpointWindowOfferedRps;
+
     @Column(name = "breakpoint_p95_ms")
     private Long breakpointP95Ms;
 

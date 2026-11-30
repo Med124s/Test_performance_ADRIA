@@ -49,10 +49,11 @@ public final class BreakpointDetector {
 
     /**
      * Rupture confirmee : criteres confirmes, mesures de la premiere fenetre anormale (debut de l'anomalie, pas
-     * moment de la confirmation) et niveau de charge a son debut.
+     * moment de la confirmation) et niveau de charge a son debut ; windowOfferedRps : debit offert moyen sur cette
+     * fenetre, a comparer a throughputRps (meme base que le critere de debit).
      */
     public record Breakpoint(Set<Criterion> criteria, long onsetSecond, long confirmedSecond, int virtualUsers, double offeredRps,
-            double throughputRps, Long p95Ms, Long baselineP95Ms, double refusalPercent, String message) {
+            double throughputRps, Long p95Ms, Long baselineP95Ms, double refusalPercent, String message, double windowOfferedRps) {
     }
 
     private final Baseline baseline;
@@ -157,7 +158,7 @@ public final class BreakpointDetector {
                 + " utilisateur(s) virtuel(s), à " + elapsed(onset.startSecond()) + " du début : " + details + " (confirmé sur "
                 + StressSettings.CONFIRMATION_WINDOWS + " fenêtres de " + StressSettings.WINDOW_SECONDS + " s consécutives).";
         return new Breakpoint(Set.copyOf(criteria), onset.startSecond(), confirmedSecond, virtualUsers, offered, throughput,
-                onset.stats().p95Ms(), baseline.p95Ms(), onset.refusalPercent(), message);
+                onset.stats().p95Ms(), baseline.p95Ms(), onset.refusalPercent(), message, onset.offeredRps());
     }
 
     private String describe(Criterion criterion, WindowView onset) {

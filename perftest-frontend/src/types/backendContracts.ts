@@ -651,6 +651,17 @@ export interface BackendStressResult {
   refusalPercent: number | null
   /** Vitesse de montée utilisée (req/s gagnées chaque seconde) ; le début de la rupture est connu à 5 × cette vitesse près. */
   rampRpsPerSecond?: number | null
+  /** Débit offert moyen sur la fenêtre du début de l'anomalie (base de throughputPercent) ; null pour les tests plus anciens. */
+  windowOfferedRps?: number | null
+  /** Lecture du résultat calculée par le serveur (mêmes textes que les PDF). */
+  summary?: string | null
+  precisionRps?: number | null
+  /** Précision faible au regard du point de rupture : vitesse de montée conseillée. */
+  precisionWarning?: string | null
+  /** P95 de la rupture / P95 de la référence. */
+  p95Ratio?: number | null
+  /** Débit obtenu en % du débit offert moyen de la même fenêtre. */
+  throughputPercent?: number | null
 }
 
 /** Exécution lancée dans une série d'essais de stress : la série et le rang de l'essai (1..n). */

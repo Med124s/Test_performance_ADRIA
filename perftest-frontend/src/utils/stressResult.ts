@@ -17,6 +17,25 @@ export function stressRampLabel(rampRpsPerSecond: number | null | undefined, wit
   return withPrecision ? `${ramp} · rupture située à ± ${nf(WINDOW_SECONDS * rampRpsPerSecond, 0)} req/s près` : ramp
 }
 
+/** Précision du début de la rupture (± req/s) : celle du serveur, sinon déduite de la vitesse de montée. */
+export function stressPrecisionOf(stress: BackendStressResult): number | null {
+  if (stress.precisionRps != null) return stress.precisionRps
+  return stress.rampRpsPerSecond == null ? null : WINDOW_SECONDS * stress.rampRpsPerSecond
+}
+
+/** P95 au début de la rupture, rapporté à la référence (×N) ; les deux valeurs en ms toujours affichées. */
+export function stressP95Label(stress: BackendStressResult): string {
+  const reference = formatMsValue(stress.baselineP95Ms)
+  if (stress.p95Ratio == null) return `${formatMsValue(stress.p95Ms)} (référence ${reference})`
+  return `${formatMsValue(stress.p95Ms)}, ×${nf(stress.p95Ratio)} la référence (${reference})`
+}
+
+/** Débit obtenu, en % du débit offert moyen de la même fenêtre quand il est connu. */
+export function stressThroughputLabel(stress: BackendStressResult): string {
+  if (stress.throughputPercent == null || stress.windowOfferedRps == null) return formatRps(stress.throughputRps)
+  return `${formatRps(stress.throughputRps)}, soit ${nf(stress.throughputPercent, 0)} % des ${formatRps(stress.windowOfferedRps)} offertes en moyenne sur la fenêtre`
+}
+
 /** « 3 min 42 s » ou « 42 s ». */
 export function formatElapsed(seconds: number | null | undefined): string {
   if (seconds == null) return '—'
@@ -38,7 +57,10 @@ export const LIMIT_LABELS: Record<'TARGET_RPS' | 'VIRTUAL_USERS' | 'DURATION', s
 /** Titre court du résultat. */
 export function stressOutcomeTitle(stress: BackendStressResult): string {
   switch (stress.outcome) {
-    case 'BREAKPOINT': return `Point de rupture vers ${formatRps(stress.offeredRps)}`
+    case 'BREAKPOINT': {
+      const precision = stressPrecisionOf(stress)
+      return `Point de rupture vers ${formatRps(stress.offeredRps)}${precision != null ? ` (± ${formatRps(precision)})` : ''}`
+    }
     case 'NO_BREAKPOINT': return `Aucune rupture jusqu’à ${formatRps(stress.peakOfferedRps)}`
     case 'BASELINE_UNUSABLE': return 'Mesure de référence impossible'
     case 'INCONCLUSIVE': return 'Non concluant : LoadPilot saturé'

@@ -132,21 +132,25 @@ public final class SeriesPdfWriter {
 
     private void runs(Document doc, Data data) throws Exception {
         section(doc, "Essais");
-        PdfPTable t = table(new float[] {0.6f, 1.3f, 1.9f, 1.1f, 0.9f, 1.1f, 1.5f, 1.8f});
-        header(t, "Essai", "Statut", "Résultat", "Début", "VUs", "Débit obtenu", "P95 (référence)", "Critère(s)");
+        PdfPTable t = table(new float[] {0.6f, 1.2f, 1.6f, 1.3f, 0.6f, 1.3f, 1.6f, 0.8f, 1.6f});
+        header(t, "Essai", "Statut", "Résultat", "Début (conf.)", "VUs", "Débit obtenu", "P95 (référence)", "Refus", "Critère(s)");
         for (StressSeriesResponse.Run run : data.series().runs()) {
             StressResultResponse stress = run.stress();
             boolean rupture = stress != null && stress.outcome() == com.loadpilot.backend.enums.StressOutcome.BREAKPOINT;
             t.addCell(cell(run.index() + "/" + data.series().requestedRuns(), small));
             t.addCell(cell(ReportPdfWriter.statusLabel(run.status()), new Font(bold, 8.5f, Font.NORMAL, ReportPdfWriter.statusColor(run.status()))));
             t.addCell(cell(outcome(run), small));
-            t.addCell(cell(rupture && stress.onsetSeconds() != null ? PdfText.axisSeconds(stress.onsetSeconds()) : "—", small));
+            t.addCell(cell(rupture && stress.onsetSeconds() != null ? PdfText.axisSeconds(stress.onsetSeconds())
+                    + (stress.detectedSeconds() == null ? "" : " (" + PdfText.axisSeconds(stress.detectedSeconds()) + ")") : "—", small));
             t.addCell(cell(stress == null ? "—" : rupture ? nullable(stress.virtualUsers()) : nullable(stress.peakVirtualUsers()), small));
-            t.addCell(cell(rupture ? PdfText.rps(stress.throughputRps()) : "—", small));
-            t.addCell(cell(rupture ? PdfText.ms(stress.p95Ms()) + " (" + PdfText.ms(stress.baselineP95Ms()) + ")" : "—", small));
+            t.addCell(cell(rupture ? ReportPdfWriter.throughputLabel(stress, false) : "—", small));
+            t.addCell(cell(rupture ? ReportPdfWriter.p95Label(stress, false) : "—", small));
+            t.addCell(cell(rupture ? PdfText.percent(stress.refusalPercent()) : "—", small));
             t.addCell(cell(rupture ? String.join(" ; ", stress.criteria().stream().map(ReportPdfWriter::criterionLabel).toList()) : "—", small));
         }
         doc.add(t);
+        doc.add(note("Mesures au début de l'anomalie de chaque essai en rupture. Débit obtenu : en % du débit offert moyen de la même "
+                + "fenêtre de " + StressSettings.WINDOW_SECONDS + " s. ×N : P95 rapporté à celui de la mesure de référence de l'essai."));
     }
 
     private void method(Document doc, StressSeriesResponse s) throws Exception {
@@ -177,9 +181,9 @@ public final class SeriesPdfWriter {
         return switch (verdict) {
             case CONFIRMED -> "Point de rupture confirmé";
             case DISPERSED -> "Résultats dispersés";
-            case NOT_CONFIRMED -> "Non confirmé";
+            case NOT_CONFIRMED -> "Point de rupture non confirmé";
             case NO_BREAKPOINT -> "Aucune rupture";
-            case NOT_COMPARABLE -> "Non comparables";
+            case NOT_COMPARABLE -> "Essais non comparables";
             case NONE -> "Aucun essai concluant";
         };
     }

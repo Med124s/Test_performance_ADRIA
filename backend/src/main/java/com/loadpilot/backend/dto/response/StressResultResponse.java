@@ -1,6 +1,8 @@
 package com.loadpilot.backend.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.loadpilot.backend.enums.StressOutcome;
+import com.loadpilot.backend.service.execution.StressSynthesis;
 import java.util.List;
 
 /**
@@ -26,6 +28,35 @@ public record StressResultResponse(
         Long baselineP95Ms,
         Double refusalPercent,
         /** Vitesse de montee utilisee (req/s gagnees chaque seconde) ; le debut de la rupture est connu a 5 x cette vitesse pres. */
-        Integer rampRpsPerSecond
+        Integer rampRpsPerSecond,
+        /** Debit offert moyen sur la fenetre du debut de l'anomalie, a comparer a throughputRps ; null avant cette mesure. */
+        Double windowOfferedRps
 ) {
+
+    // Lecture du resultat (StressSynthesis), calculee a chaque reponse : aussi pour les tests passes.
+
+    @JsonProperty("summary")
+    public String summary() {
+        return StressSynthesis.summary(this);
+    }
+
+    @JsonProperty("precisionRps")
+    public Integer precisionRps() {
+        return StressSynthesis.precisionRps(this);
+    }
+
+    @JsonProperty("precisionWarning")
+    public String precisionWarning() {
+        return StressSynthesis.precisionWarning(this);
+    }
+
+    @JsonProperty("p95Ratio")
+    public Double p95Ratio() {
+        return StressSynthesis.p95Ratio(this);
+    }
+
+    @JsonProperty("throughputPercent")
+    public Double throughputPercent() {
+        return StressSynthesis.throughputPercent(this);
+    }
 }

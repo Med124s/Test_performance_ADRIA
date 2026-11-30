@@ -71,6 +71,31 @@ describe('Mode stress — affichage du résultat et de la montée', () => {
       .toContain('Montée jusqu’à 120 utilisateur(s) virtuel(s) et 500 req/s offertes, arrêtée à la limite du serveur (débit cible maximal).')
   })
 
+  it('lecture du résultat : synthèse, précision collée à la valeur, alerte, ×N et débit en % de l’offert', () => {
+    const read: BackendStressResult = {
+      ...BREAKPOINT, rampRpsPerSecond: 40, precisionRps: 200, windowOfferedRps: 184, p95Ratio: 4.133, throughputPercent: 93.2,
+      summary: 'L’application tient jusqu’à environ 182 req/s (± 200 req/s) avec 57 utilisateurs virtuels.',
+      precisionWarning: 'Précision faible : ± 200 req/s pour une rupture vers 182 req/s (montée de +40 req/s par seconde).',
+    }
+    expect(nbsp(stressOutcomeTitle(read))).toBe('Point de rupture vers 182 req/s (± 200 req/s)')
+    const { unmount } = render(<StressResultCard stress={read} />)
+    expect(screen.getByTestId('stress-synthesis').textContent).toBe(read.summary)
+    expect(screen.getByTestId('stress-precision-warning').textContent).toBe(read.precisionWarning)
+    const card = nbsp(screen.getByTestId('stress-result').textContent)
+    expect(card).toContain('182 req/s offertes (± 200 req/s)')
+    expect(card).toContain('1 240 ms, ×4,1 la référence (300 ms)')
+    expect(card).toContain('171,5 req/s, soit 93 % des 184 req/s offertes en moyenne sur la fenêtre')
+    unmount()
+
+    // Test plus ancien, sans lecture du serveur : valeurs brutes, sans pourcentage ni alerte.
+    render(<StressResultCard stress={BREAKPOINT} />)
+    expect(screen.queryByTestId('stress-synthesis')).toBeNull()
+    expect(screen.queryByTestId('stress-precision-warning')).toBeNull()
+    const old = nbsp(screen.getByTestId('stress-result').textContent)
+    expect(old).toContain('Débit obtenu171,5 req/s')
+    expect(old).toContain('1 240 ms (référence 300 ms)')
+  })
+
   it('vitesse de montée : dans le suivi en direct, et dans le résultat avec la précision du point de rupture', () => {
     const { unmount } = render(<LiveStress live={{ ...LIVE, rampRpsPerSecond: 20 }} />)
     expect(nbsp(screen.getByTestId('live-stress').textContent)).toContain('Montée +20 req/s par seconde')

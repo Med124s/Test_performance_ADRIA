@@ -226,4 +226,7 @@
     <!-- Serie d'essais d'un test de stress (point de rupture consolide) - voir changes/045-stress-series.xml. -->
     <include file="db/changelog/changes/045-stress-series.xml"/>
 
+    <!-- Debit offert moyen de la fenetre du point de rupture - voir changes/046-breakpoint-window-offered-rps.xml. -->
+    <include file="db/changelog/changes/046-breakpoint-window-offered-rps.xml"/>
+
 </databaseChangeLog>

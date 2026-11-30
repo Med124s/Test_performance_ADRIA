@@ -76,6 +76,9 @@ public final class StressSettings {
     /** Ecart maximal entre essais, (max - min) / moyenne, pour un point de rupture « confirme ». */
     public static final double SERIES_MAX_SPREAD_PERCENT = 20.0;
 
+    /** Precision (± req/s) au-dela de ce pourcentage du point de rupture : alerte et vitesse de montee conseillee. */
+    public static final double PRECISION_WARNING_PERCENT = 20.0;
+
     /** Vitesse de montee du scenario ; null = DEFAULT_RAMP_RPS_PER_SECOND. */
     public static int rampOrDefault(Integer rampRpsPerSecond) {
         return rampRpsPerSecond != null ? rampRpsPerSecond : DEFAULT_RAMP_RPS_PER_SECOND;

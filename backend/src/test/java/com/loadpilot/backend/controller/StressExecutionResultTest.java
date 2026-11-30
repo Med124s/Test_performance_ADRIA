@@ -144,6 +144,13 @@ class StressExecutionResultTest {
         assertThat(stress.get("baselineP95Ms").asLong()).isLessThan(800);
         if (criteria.contains("RESPONSE_TIME")) assertThat(stress.get("p95Ms").asLong()).isGreaterThanOrEqualTo(800);
         assertThat(stress.get("message").asText()).isEqualTo(e.get("errorMessage").asText());
+        // Debit offert moyen de la fenetre enregistre (au moins le debit offert a son debut, la montee continuant) ;
+        // lecture du resultat calculee pour l'interface et le PDF.
+        assertThat(stress.get("windowOfferedRps").asDouble()).isGreaterThanOrEqualTo(stress.get("offeredRps").asDouble());
+        assertThat(stress.get("throughputPercent").asDouble()).isPositive();
+        // Reponse lue sans charset explicite : prefixe sans accent.
+        assertThat(stress.get("summary").asText()).startsWith("L'application tient jusqu");
+        assertThat(stress.get("precisionRps").asInt()).isEqualTo(5);
         // Utilisateurs virtuels de l'execution : pic de la montee, et non la limite reservee au lancement.
         assertThat(e.get("virtualUsers").asInt()).isEqualTo(stress.get("peakVirtualUsers").asInt()).isLessThan(200);
 

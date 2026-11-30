@@ -283,6 +283,7 @@ public class ExecutionTransactionHelper {
         execution.setBreakpointVirtualUsers(b.virtualUsers());
         execution.setBreakpointOfferedRps(b.offeredRps());
         execution.setBreakpointThroughputRps(b.throughputRps());
+        execution.setBreakpointWindowOfferedRps(b.windowOfferedRps());
         execution.setBreakpointP95Ms(b.p95Ms());
         execution.setBaselineP95Ms(b.baselineP95Ms());
         execution.setBreakpointRefusalPercent(b.refusalPercent());

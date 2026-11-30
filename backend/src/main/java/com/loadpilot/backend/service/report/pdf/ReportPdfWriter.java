@@ -180,6 +180,25 @@ public final class ReportPdfWriter {
                 + " req/s par seconde, fenêtres de " + StressSettings.WINDOW_SECONDS + " s)";
     }
 
+    /** Debit obtenu au debut de la rupture, en % du debit offert moyen de la meme fenetre quand il est connu. */
+    static String throughputLabel(StressResultResponse stress, boolean longForm) {
+        Double percent = stress.throughputPercent();
+        if (percent == null) return PdfText.rps(stress.throughputRps());
+        return PdfText.rps(stress.throughputRps()) + (longForm
+                ? ", soit " + PdfText.decimal(percent, 0) + " % des " + PdfText.rps(stress.windowOfferedRps()) + " offertes en moyenne sur la fenêtre"
+                : " (" + PdfText.decimal(percent, 0) + " %)");
+    }
+
+    /** P95 au debut de la rupture, rapporte a la baseline (×N) ; les deux valeurs en ms toujours affichees. */
+    static String p95Label(StressResultResponse stress, boolean longForm) {
+        Double ratio = stress.p95Ratio();
+        String reference = PdfText.ms(stress.baselineP95Ms());
+        if (ratio == null) return PdfText.ms(stress.p95Ms()) + " (référence " + reference + ")";
+        return PdfText.ms(stress.p95Ms()) + (longForm
+                ? ", ×" + PdfText.decimal(ratio, 1) + " la référence (" + reference + ")"
+                : " (×" + PdfText.decimal(ratio, 1) + " ; réf. " + reference + ")");
+    }
+
     /** Libelles des criteres de rupture. */
     static String criterionLabel(String criterion) {
         return switch (criterion) {
@@ -217,6 +236,16 @@ public final class ReportPdfWriter {
         doc.add(box);
 
         StressResultResponse stress = r.stress();
+        if (stress != null) {
+            // Synthese a presenter, alerte de precision, puis le detail mesure.
+            Paragraph synthesis = new Paragraph(PdfText.safe(stress.summary()), body);
+            synthesis.setSpacingBefore(8);
+            synthesis.setSpacingAfter(2);
+            doc.add(synthesis);
+            if (stress.precisionWarning() != null) {
+                doc.add(new Paragraph(PdfText.safe("Attention — " + stress.precisionWarning()), new Font(bold, 9, Font.NORMAL, WARNING)));
+            }
+        }
         if (stress != null && stress.message() != null) {
             doc.add(note(AuditSanitizer.clean(stress.message())));
         }
@@ -227,10 +256,11 @@ public final class ReportPdfWriter {
             row(t, "Début de l’anomalie", stress.onsetSeconds() == null ? "—" : "à " + PdfText.axisSeconds(stress.onsetSeconds())
                     + (stress.detectedSeconds() == null ? "" : " (confirmée à " + PdfText.axisSeconds(stress.detectedSeconds()) + ")"));
             row(t, "Charge", (stress.virtualUsers() == null ? "—" : PdfText.integer(stress.virtualUsers())) + " utilisateur(s) virtuel(s), "
-                    + PdfText.rps(stress.offeredRps()) + " offertes");
+                    + PdfText.rps(stress.offeredRps()) + " offertes"
+                    + (stress.precisionRps() == null ? "" : " (± " + PdfText.rps(stress.precisionRps().doubleValue()) + ")"));
             if (stress.rampRpsPerSecond() != null) row(t, "Précision", precision(stress.rampRpsPerSecond()));
-            row(t, "Débit obtenu", PdfText.rps(stress.throughputRps()));
-            row(t, "P95", PdfText.ms(stress.p95Ms()) + " (référence " + PdfText.ms(stress.baselineP95Ms()) + ")");
+            row(t, "Débit obtenu", throughputLabel(stress, true));
+            row(t, "P95", p95Label(stress, true));
             row(t, "Refus", PdfText.percent(stress.refusalPercent()));
             doc.add(t);
         }
