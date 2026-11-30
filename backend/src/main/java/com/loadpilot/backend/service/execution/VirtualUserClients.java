@@ -26,6 +26,16 @@ final class VirtualUserClients {
         return network;
     }
 
+    /** Cookies de cet utilisateur virtuel (jeton CSRF pose en cookie). */
+    VirtualUserCookieJar cookies() {
+        return cookies;
+    }
+
+    /** Client qui suit les redirections (recuperation du jeton CSRF). */
+    HttpClient following() {
+        return following;
+    }
+
     HttpClient forStep(StepExecutionSpec step) {
         if (!Boolean.FALSE.equals(step.followRedirects())) return following;
         if (notFollowing == null) notFollowing = build(HttpClient.Redirect.NEVER);

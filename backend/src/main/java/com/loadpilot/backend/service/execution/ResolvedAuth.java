@@ -16,6 +16,13 @@ public record ResolvedAuth(Map<String, String> headers, Map<String, String> quer
         return new ResolvedAuth(Map.of(), Map.of(), null);
     }
 
+    /** Meme authentification avec un en-tete de plus (jeton CSRF), ajoute comme les autres si l'etape ne le definit pas. */
+    public ResolvedAuth withHeader(String name, String value) {
+        Map<String, String> all = new java.util.LinkedHashMap<>(headers);
+        all.put(name, value);
+        return new ResolvedAuth(java.util.Collections.unmodifiableMap(all), queryParams, token);
+    }
+
     /** Ajoute les parametres d'authentification absents de l'URL. */
     public String applyToUrl(String url) {
         if (queryParams.isEmpty()) return url;

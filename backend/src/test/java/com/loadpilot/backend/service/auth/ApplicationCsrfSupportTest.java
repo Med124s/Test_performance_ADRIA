@@ -124,6 +124,22 @@ class ApplicationCsrfSupportTest {
     }
 
     @Test
+    void launchCopy_carriesTheProtection_whateverTheAuthentication() {
+        Application app = app();
+        assertThat(authSupport.toSpec(app).csrf()).as("desactivee").isNull();
+
+        support.apply(csrf("/api/csrf", CsrfTokenSource.COOKIE, "XSRF-TOKEN", "X-XSRF-TOKEN", null), app, true);
+        assertThat(authSupport.toSpec(app).isNone()).isTrue();
+        assertThat(authSupport.toSpec(app).csrf()).isEqualTo(new com.loadpilot.backend.service.auth.CsrfSpec("/api/csrf", CsrfTokenSource.COOKIE,
+                "XSRF-TOKEN", "X-XSRF-TOKEN", CsrfMethods.WRITES, CsrfScope.VIRTUAL_USER));
+
+        Application login = loginApp();
+        support.apply(csrf("/api/csrf", null, "X-CSRF-Token", null, CsrfScope.SHARED), login, true);
+        assertThat(authSupport.toSpec(login).type()).isEqualTo(ApplicationAuthType.LOGIN_TOKEN);
+        assertThat(authSupport.toSpec(login).csrf().scope()).isEqualTo(CsrfScope.SHARED);
+    }
+
+    @Test
     void disabling_clearsEverything_andUpdateWithoutSection_keepsTheSettings() {
         Application app = app();
         support.apply(new ApplicationCsrfRequest(true, "/api/csrf", CsrfTokenSource.JSON, "$.token", "X-XSRF-TOKEN", CsrfMethods.ALL, null),

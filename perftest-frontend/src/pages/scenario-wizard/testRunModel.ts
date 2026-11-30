@@ -50,6 +50,8 @@ export function failureHint(result: BackendTestRunStepResult): string | null {
       return 'Vérifiez l’URL (http:// ou https://) et les noms des en-têtes de l’étape.'
     case 'AUTH_FAILED':
       return 'Vérifiez l’authentification de l’application (page Applications → Tester la connectivité).'
+    case 'CSRF':
+      return 'Jeton CSRF non obtenu : vérifiez la protection CSRF de l’application (page Applications → onglet Authentification : endpoint du jeton et où le lire).'
     case 'PREVIOUS_FAILED':
       return 'Corrigez d’abord l’étape en échec ; celle-ci sera exécutée au prochain test.'
     case 'ASSERTION':

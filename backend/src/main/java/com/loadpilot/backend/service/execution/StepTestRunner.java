@@ -131,6 +131,8 @@ public class StepTestRunner {
 
         // Cookies de session, communs aux deux clients.
         VirtualUserCookieJar cookies = new VirtualUserCookieJar();
+        // Protection CSRF : jeton recupere comme dans le moteur, avec ces cookies ; null = desactivee.
+        CsrfProtection csrf = CsrfProtection.of(authSpec, objectMapper, proxyAuthorization, defaultTimeoutSeconds);
         HttpClient following = newClient(HttpClient.Redirect.NORMAL, cookies, plan.network());
         HttpClient notFollowing = newClient(HttpClient.Redirect.NEVER, cookies, plan.network());
 
@@ -160,7 +162,7 @@ public class StepTestRunner {
                 } else {
                     listener.stepStarted(index, step);
                     int stepNumber = i < plan.stepNumbers().size() ? plan.stepNumbers().get(i) : index;
-                    result = executeStep(index, stepNumber, step, plan, resolvedAuth, context, secrets,
+                    result = executeStep(index, stepNumber, step, plan, resolvedAuth, csrf, cookies, context, secrets,
                             deadline, following, notFollowing, urlWarning);
                     if (!result.success()) {
                         timedOut |= "GLOBAL_TIMEOUT".equals(result.errorKind());
@@ -191,15 +193,26 @@ public class StepTestRunner {
     }
 
     private StepResult executeStep(int index, int stepNumber, StepExecutionSpec step, TestRunPlan plan, ResolvedAuth auth,
-            VariableContext variables, Set<String> secrets, long deadline, HttpClient following,
-            HttpClient notFollowing, UrlWarning urlWarning) {
-        Set<String> authHeaderNames = lowerCase(auth.headers().keySet());
+            CsrfProtection csrf, VirtualUserCookieJar cookies, VariableContext variables, Set<String> secrets, long deadline,
+            HttpClient following, HttpClient notFollowing, UrlWarning urlWarning) {
+        // ${csrfToken} dans les gabarits : jeton recupere avant de construire la requete, comme dans le moteur.
+        if (csrf != null && variables.csrfToken() == null && CsrfProtection.usesVariable(step)) {
+            String error = fetchCsrfToken(csrf, following, cookies, plan, auth, variables, secrets);
+            if (error != null) return failed(index, step, error, "CSRF", null, null, urlWarning, List.of());
+        }
         Set<String> authParamNames = lowerCase(auth.queryParams().keySet());
 
         // Meme construction de la requete que le moteur (RequestBuilder).
         RequestBuilder.BuiltRequest built = RequestBuilder.build(step, plan.applicationBaseUrl(), variables::get, objectMapper);
         List<String> warnings = new ArrayList<>(built.warnings());
         String url = auth.applyToUrl(built.url());
+        // Requete concernee par la protection CSRF : jeton (recupere au besoin) dans son en-tete, masque comme l'authentification.
+        if (csrf != null && built.missing().isEmpty() && csrf.concerns(step, url, plan.applicationBaseUrl(), built.headers().keySet())) {
+            String error = variables.csrfToken() == null ? fetchCsrfToken(csrf, following, cookies, plan, auth, variables, secrets) : null;
+            if (error != null) return failed(index, step, error, "CSRF", null, null, urlWarning, warnings);
+            auth = csrf.withToken(auth, variables.csrfToken());
+        }
+        Set<String> authHeaderNames = lowerCase(auth.headers().keySet());
         String body = built.body();
         boolean hasBody = body != null && !body.isBlank();
         Map<String, String> stepHeaders = built.headers();
@@ -423,6 +436,16 @@ public class StepTestRunner {
             Checks checks, UrlWarning urlWarning, List<String> warnings) {
         return new StepResult(index, step.stepId(), step.name(), TestRunResponse.FAILED, false, error, kind, sent,
                 null, checks, urlWarning, List.copyOf(warnings));
+    }
+
+    /** Recupere le jeton CSRF avec le client et les cookies du test ; message d'echec, ou null s'il est obtenu (et masque). */
+    private static String fetchCsrfToken(CsrfProtection csrf, HttpClient following, VirtualUserCookieJar cookies, TestRunPlan plan,
+            ResolvedAuth auth, VariableContext variables, Set<String> secrets) {
+        CsrfProtection.Fetch fetch = csrf.fetch(following, cookies, plan.applicationBaseUrl(), auth, plan.network());
+        if (!fetch.ok()) return fetch.error() + ".";
+        variables.updateCsrfToken(fetch.token());
+        secrets.add(fetch.token());
+        return null;
     }
 
     /** Secrets de la configuration d'authentification. */

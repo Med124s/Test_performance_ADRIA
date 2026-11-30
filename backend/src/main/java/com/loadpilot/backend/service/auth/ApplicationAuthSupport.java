@@ -167,11 +167,13 @@ public class ApplicationAuthSupport {
                 notBlank(c.loginBody()));
     }
 
+    /** Authentification et protection CSRF de l'application, pour une execution ou un test. */
     public ApplicationAuthSpec toSpec(Application application) {
+        CsrfSpec csrf = ApplicationCsrfSupport.specOf(application);
         if (application.getAuthType() == null || application.getAuthType() == ApplicationAuthType.NONE) {
-            return ApplicationAuthSpec.none();
+            return ApplicationAuthSpec.none().withCsrf(csrf);
         }
-        return new ApplicationAuthSpec(application.getAuthType(), read(application.getAuthConfig()));
+        return new ApplicationAuthSpec(application.getAuthType(), read(application.getAuthConfig()), csrf);
     }
 
     /** En-tete qui porte l'authentification de l'application (null : aucune, ou cle API en parametre d'URL). */

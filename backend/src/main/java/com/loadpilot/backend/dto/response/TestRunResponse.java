@@ -38,7 +38,8 @@ public record TestRunResponse(
             boolean success,
             String error,
             /** TIMEOUT, CONNECTION_REFUSED, DNS, TLS, NETWORK, INVALID_REQUEST, UNRESOLVED_VARIABLE,
-             * HTTP_STATUS, ASSERTION (contenu ou JSON), RESPONSE_TIME, AUTH_FAILED, GLOBAL_TIMEOUT, PREVIOUS_FAILED, INTERRUPTED. */
+             * HTTP_STATUS, ASSERTION (contenu ou JSON), RESPONSE_TIME, AUTH_FAILED, CSRF (jeton CSRF non obtenu), GLOBAL_TIMEOUT,
+             * PREVIOUS_FAILED, INTERRUPTED. */
             String errorKind,
             SentRequest request,
             ReceivedResponse response,

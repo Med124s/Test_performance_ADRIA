@@ -96,6 +96,17 @@ public class ApplicationCsrfSupport {
                 application.getCsrfScope());
     }
 
+    /** Protection a appliquer aux requetes ; null si desactivee. */
+    public static CsrfSpec specOf(Application application) {
+        if (!enabled(application)) return null;
+        return new CsrfSpec(application.getCsrfFetchPath(),
+                application.getCsrfTokenSource() != null ? application.getCsrfTokenSource() : CsrfTokenSource.HEADER,
+                application.getCsrfTokenLocation(),
+                application.getCsrfHeaderName() != null ? application.getCsrfHeaderName() : DEFAULT_HEADER_NAME,
+                application.getCsrfMethods() != null ? application.getCsrfMethods() : CsrfMethods.WRITES,
+                application.getCsrfScope() != null ? application.getCsrfScope() : CsrfScope.VIRTUAL_USER);
+    }
+
     public static boolean enabled(Application application) {
         return application.getCsrfFetchPath() != null;
     }
