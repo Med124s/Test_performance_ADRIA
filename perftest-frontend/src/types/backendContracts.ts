@@ -194,6 +194,37 @@ export interface BackendApplicationRequest {
   monitoring?: BackendMonitoringRequest
   /** Absent = aucun proxy à la création, réseau inchangé en mise à jour. */
   network?: BackendNetworkRequest
+  /** Absent = protection CSRF désactivée à la création, inchangée en mise à jour. */
+  csrf?: BackendCsrfRequest
+}
+
+/** Où lire le jeton CSRF : en-tête de réponse, cookie, corps JSON ou page HTML. */
+export type BackendCsrfTokenSource = 'HEADER' | 'COOKIE' | 'JSON' | 'HTML'
+/** Requêtes qui portent le jeton : écritures (POST, PUT, PATCH, DELETE) ou toutes. */
+export type BackendCsrfMethods = 'WRITES' | 'ALL'
+/** Portée du jeton : chaque utilisateur virtuel, ou la session partagée de la Connexion auto. */
+export type BackendCsrfScope = 'VIRTUAL_USER' | 'SHARED'
+
+/** Protection CSRF d'une application ; enabled false = désactivée (les autres champs sont ignorés). */
+export interface BackendCsrfRequest {
+  enabled: boolean
+  fetchPath?: string | null
+  tokenSource?: BackendCsrfTokenSource
+  tokenLocation?: string | null
+  headerName?: string | null
+  methods?: BackendCsrfMethods
+  scope?: BackendCsrfScope
+}
+
+/** Aucun secret : chemins et noms seulement ; champs null si désactivée. */
+export interface BackendCsrfResponse {
+  enabled: boolean
+  fetchPath: string | null
+  tokenSource: BackendCsrfTokenSource | null
+  tokenLocation: string | null
+  headerName: string | null
+  methods: BackendCsrfMethods | null
+  scope: BackendCsrfScope | null
 }
 
 /** Proxy pour joindre l'application : du serveur (défaut), aucun, ou propre à l'application. */
@@ -272,6 +303,8 @@ export interface BackendApplicationResponse {
   monitoring?: BackendMonitoringResponse
   /** Proxy pour joindre l'application, sans le mot de passe. */
   network?: BackendNetworkResponse
+  /** Protection CSRF (absente = désactivée). */
+  csrf?: BackendCsrfResponse
   /** Archivage logique : masquée des listes par défaut, restaurable. */
   archived: boolean
   archivedAt: string | null

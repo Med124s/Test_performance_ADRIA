@@ -24,6 +24,10 @@ import AuthTestProgress, { PHASE_LABELS, TestPhase, phasesFor, testPhasesFor } f
 import DeletionDialog, { DeletionMode } from '../components/deletion/DeletionDialog'
 import MonitoringFields from '../components/application-monitoring/MonitoringFields'
 import NetworkFields from '../components/application-network/NetworkFields'
+import CsrfFields from '../components/application-csrf/CsrfFields'
+import {
+  CSRF_METHODS_LABELS, CSRF_SCOPE_LABELS, CsrfForm, EMPTY_CSRF_FORM, csrfFormFromResponse, csrfFormToRequest, csrfLocationLabel, validateCsrfForm,
+} from '../components/application-csrf/csrfModel'
 import FormTabs from '../components/FormTabs'
 import {
   EMPTY_NETWORK_FORM, NetworkForm, PROXY_MODE_LABELS, networkFormFromResponse, networkFormToRequest, validateNetworkForm,
@@ -288,6 +292,7 @@ function Applications() {
   const [showAuthErrors, setShowAuthErrors] = useState(false)
   const [monitoringForm, setMonitoringForm] = useState<MonitoringForm>(EMPTY_MONITORING_FORM)
   const [networkForm, setNetworkForm] = useState<NetworkForm>(EMPTY_NETWORK_FORM)
+  const [csrfForm, setCsrfForm] = useState<CsrfForm>(EMPTY_CSRF_FORM)
   /** Onglet affiché dans la modale (toujours « Général » à l'ouverture). */
   const [activeTab, setActiveTab] = useState<AppTab>('general')
 
@@ -300,18 +305,21 @@ function Applications() {
   const authErrors = validateAuthForm(authForm, editingApp?.auth)
   const monitoringErrors = validateMonitoringForm(monitoringForm, editingApp?.monitoring)
   const networkErrors = validateNetworkForm(networkForm)
-  const isFormValid = !nameError && !urlError && !descriptionError && Object.keys(authErrors).length === 0
+  // Protection CSRF : dans l'onglet Authentification, ses règles dépendent de l'authentification saisie.
+  const csrfErrors = validateCsrfForm(csrfForm, authForm)
+  const authTabInvalid = Object.keys(authErrors).length > 0 || Object.keys(csrfErrors).length > 0
+  const isFormValid = !nameError && !urlError && !descriptionError && !authTabInvalid
     && Object.keys(monitoringErrors).length === 0 && Object.keys(networkErrors).length === 0
   // Onglets : point d'erreur, sinon point « configuré » si le réglage n'est pas celui par défaut.
   const tabErrors: Record<AppTab, boolean> = {
     general: (showAuthErrors || !!touched.name || !!touched.url) && (!!nameError || !!urlError || !!descriptionError),
-    auth: showAuthErrors && Object.keys(authErrors).length > 0,
+    auth: showAuthErrors && authTabInvalid,
     network: showAuthErrors && Object.keys(networkErrors).length > 0,
     monitoring: showAuthErrors && Object.keys(monitoringErrors).length > 0,
   }
   const tabConfigured: Record<AppTab, boolean> = {
     general: false,
-    auth: authForm.type !== 'NONE',
+    auth: authForm.type !== 'NONE' || csrfForm.enabled,
     // Réglage différent du défaut d'une nouvelle application (aucun proxy, sans autorité de certification).
     network: networkForm.proxyMode !== EMPTY_NETWORK_FORM.proxyMode || !!networkForm.tlsCaCertificate?.trim(),
     // « Monitoring sans proxy » ne compte que s'il y a un proxy à contourner.
@@ -397,6 +405,7 @@ function Applications() {
     setAuthForm(EMPTY_AUTH_FORM)
     setMonitoringForm(EMPTY_MONITORING_FORM)
     setNetworkForm(EMPTY_NETWORK_FORM)
+    setCsrfForm(EMPTY_CSRF_FORM)
     setActiveTab('general')
     setShowAuthErrors(false)
     resetFlow()
@@ -417,6 +426,7 @@ function Applications() {
     setAuthForm(authFormFromResponse(app.auth))
     setMonitoringForm(monitoringFormFromResponse(app.monitoring))
     setNetworkForm(networkFormFromResponse(app.network))
+    setCsrfForm(csrfFormFromResponse(app.csrf))
     setActiveTab('general')
     setShowAuthErrors(false)
     resetFlow()
@@ -463,6 +473,7 @@ function Applications() {
     auth: authFormToRequest(authForm),
     monitoring: monitoringFormToRequest(monitoringForm),
     network: networkFormToRequest(networkForm),
+    csrf: csrfFormToRequest(csrfForm),
   })
 
   /** « Tester et ajouter » (création) ou « Enregistrer et tester » (modification) : enregistrement puis test. */
@@ -474,7 +485,7 @@ function Applications() {
       // Champ invalide dans un autre onglet : on l'affiche, sinon le refus resterait inexpliqué.
       const invalid: Record<AppTab, boolean> = {
         general: !!nameError || !!urlError || !!descriptionError,
-        auth: Object.keys(authErrors).length > 0,
+        auth: authTabInvalid,
         network: Object.keys(networkErrors).length > 0,
         monitoring: Object.keys(monitoringErrors).length > 0,
       }
@@ -912,6 +923,21 @@ function Applications() {
                   </div>
                 </div>
                 <div className="col-12">
+                  <div style={{ fontSize: '12px', color: 'var(--pt-text-muted)' }}>Protection CSRF</div>
+                  <div style={{ fontSize: '13.5px', fontWeight: 500 }} data-testid="view-csrf">
+                    {editingApp.csrf?.enabled && editingApp.csrf.tokenSource ? (
+                      <>
+                        <i className="bi bi-shield-check text-success me-1"></i>En-tête {editingApp.csrf.headerName}
+                        <span style={{ color: 'var(--pt-text-muted)' }}> — jeton lu dans {csrfLocationLabel(editingApp.csrf.tokenSource, editingApp.csrf.tokenLocation)} de GET {editingApp.csrf.fetchPath}
+                          {editingApp.csrf.methods ? `, ${CSRF_METHODS_LABELS[editingApp.csrf.methods].toLowerCase()}` : ''}
+                          {editingApp.csrf.scope ? `, ${CSRF_SCOPE_LABELS[editingApp.csrf.scope].toLowerCase()}` : ''}</span>
+                      </>
+                    ) : (
+                      <><i className="bi bi-shield me-1"></i>Désactivée</>
+                    )}
+                  </div>
+                </div>
+                <div className="col-12">
                   <div style={{ fontSize: '12px', color: 'var(--pt-text-muted)' }}>Monitoring (CPU / RAM de l’application)</div>
                   <div style={{ fontSize: '13.5px', fontWeight: 500 }}>
                     <i className="bi bi-cpu me-1"></i>{MONITORING_TYPE_LABELS[editingApp.monitoring?.type ?? 'NONE']}
@@ -1002,14 +1028,25 @@ function Applications() {
                 {
                   id: 'auth', label: 'Authentification', icon: 'bi-shield-lock', marker: tabMarkers.auth,
                   content: (
-                    <ApplicationAuthFields
-                      value={authForm}
-                      onChange={setAuthForm}
-                      errors={authErrors}
-                      showErrors={showAuthErrors}
-                      existing={editingApp?.auth}
-                      baseUrl={form.url}
-                    />
+                    <>
+                      <ApplicationAuthFields
+                        value={authForm}
+                        onChange={setAuthForm}
+                        errors={authErrors}
+                        showErrors={showAuthErrors}
+                        existing={editingApp?.auth}
+                        baseUrl={form.url}
+                      />
+                      <hr className="my-3" />
+                      <CsrfFields
+                        value={csrfForm}
+                        onChange={setCsrfForm}
+                        errors={csrfErrors}
+                        showErrors={showAuthErrors}
+                        authType={authForm.type}
+                        baseUrl={form.url}
+                      />
+                    </>
                   ),
                 },
                 {

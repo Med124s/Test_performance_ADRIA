@@ -374,6 +374,52 @@ describe('Applications — onglets de la modale', () => {
     expect(screen.getByLabelText(/Hôte du proxy/)).toHaveValue('proxy.banque.local')
   })
 
+  it('protection CSRF : dans l’onglet Authentification, relue, envoyée, et vérifiée avec l’authentification saisie', async () => {
+    const csrf = { enabled: true, fetchPath: '/api/csrf', tokenSource: 'COOKIE' as const, tokenLocation: 'XSRF-TOKEN', headerName: 'X-XSRF-TOKEN',
+      methods: 'WRITES' as const, scope: 'VIRTUAL_USER' as const }
+    serveApps([app({ auth: { ...app().auth, type: 'NONE' }, csrf })])
+    api.update.mockResolvedValue(app())
+    api.test.mockResolvedValue(result('CONNECTED', 'Application joignable (HTTP 200).'))
+    renderPage()
+    fireEvent.click(await screen.findByTitle('Modifier'))
+
+    // Authentification « Aucune » mais CSRF activée : l'onglet est marqué configuré.
+    expect(marker('auth')).toHaveClass('configured')
+    fireEvent.click(tab(/Authentification/))
+    expect(screen.getByLabelText(/Protection CSRF/)).toBeChecked()
+    expect(screen.getByLabelText(/Nom du cookie/)).toHaveValue('XSRF-TOKEN')
+
+    // Portée partagée sans Connexion auto : refusée avant l'envoi, comme par le serveur.
+    fireEvent.click(screen.getByRole('radio', { name: 'Partagée (Connexion auto)' }))
+    fireEvent.click(tab(/Général/))
+    fireEvent.click(screen.getByRole('button', { name: /Enregistrer et tester/ }))
+    expect(api.update).not.toHaveBeenCalled()
+    expect(tab(/Authentification/)).toHaveAttribute('aria-selected', 'true')
+    expect(marker('auth')).toHaveClass('error')
+    expect(screen.getByText(/suit la session de la Connexion auto/)).toBeVisible()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Par utilisateur virtuel' }))
+    fireEvent.click(screen.getByRole('button', { name: /Enregistrer et tester/ }))
+    await screen.findByText('Application joignable (HTTP 200).', { selector: '.aa-result-message' }, { timeout: 3000 })
+    expect(api.update.mock.calls[0][1].csrf).toEqual(csrf)
+  }, 10000)
+
+  it('consultation : protection CSRF résumée, ou « Désactivée »', async () => {
+    serveApps([
+      app({ csrf: { enabled: true, fetchPath: '/api/csrf', tokenSource: 'HEADER', tokenLocation: 'X-CSRF-Token', headerName: 'X-CSRF-Token',
+        methods: 'ALL', scope: 'VIRTUAL_USER' } }),
+      app({ id: 'app-2', name: 'Sans CSRF' }),
+    ])
+    renderPage()
+    fireEvent.click((await screen.findAllByTitle('Voir'))[0])
+    expect(screen.getByTestId('view-csrf').textContent)
+      .toBe('En-tête X-CSRF-Token — jeton lu dans l’en-tête X-CSRF-Token de GET /api/csrf, toutes les requêtes, par utilisateur virtuel')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByTestId('view-csrf')).toBeNull())
+    fireEvent.click(screen.getAllByTitle('Voir')[1])
+    expect(screen.getByTestId('view-csrf').textContent).toBe('Désactivée')
+  })
+
   it('enregistrement avec un champ invalide dans un autre onglet : point d’erreur et bascule sur cet onglet', async () => {
     serveApps([])
     renderPage()
