@@ -103,17 +103,37 @@ Vérifié avec le moteur de LoadPilot (3 utilisateurs virtuels, 2 itérations) :
 | PUT / PATCH / DELETE | `/api/transfers/:id` | Oui |
 | POST | `/api/bills/pay`, `/api/deposits` | Oui |
 | POST | `/api/admin/reset` | En-tête `X-Admin-Key` = `ADMIN_RESET_KEY` : remise à zéro entre deux exécutions (voir ci-dessous) |
-| POST | `/api/reset` | Non (restaure les données de démo ; jamais dans un scénario de charge) |
+| POST | `/api/reset` | Non (restaure les données de démo et oublie les sessions ; jamais dans un scénario de charge, voir ci-dessous) |
 | GET | `/demo/accounts`, `/demo/accounts/:id/session`, `/demo/transfer-form` | Oui : démonstration des captures (voir ci-dessous) |
 | POST | `/demo/transfer-form` | Oui : formulaire `application/x-www-form-urlencoded` |
+
+## Repartir d'un état propre (`POST /api/reset`)
+
+Sans clé ni configuration : vide toute la base, la repeuple avec les [données de démo](#données-de-démo), toujours identiques, et oublie les sessions en mémoire (jetons de connexion, sessions `/demo` et CSRF). Le jeton fixe `TEST-TOKEN-123` reste valide. Environ 25 ms, en une transaction.
+
+```powershell
+Invoke-RestMethod -Method Post http://localhost:8888/api/reset
+# ou
+curl.exe -s -X POST http://localhost:8888/api/reset
+```
+
+Réponse :
+
+```json
+{"success":true,"message":"Données de test réinitialisées.",
+ "summary":{"agents":20,"accounts":20,"transactions":431,"transfers":1,"unpaidInvoices":6000,"paidInvoices":20,"billPayments":0,"deposits":0},
+ "sessionsCleared":2}
+```
+
+Au démarrage, la base n'est peuplée que si elle est vide : après une mise à jour de ces données, appeler `/api/reset` une fois.
 
 ## Remise à zéro entre deux exécutions (`POST /api/admin/reset`)
 
 Remet la base dans son état de départ, en une transaction (environ 100 ms) :
 
-- **vidées** : `transfers`, `bills`, `deposits`, `transactions` (tout ce que créent les tests), puis réinsertion de `TRF001`, `TRX001` et `TRX002` ;
-- **restaurées** : `accounts` (soldes de départ) et `invoices` (6 000 factures impayées) ;
-- **oubliées** : sessions en mémoire (jetons de connexion, sessions `/demo`). Le jeton fixe `TEST-TOKEN-123` reste valide ;
+- **vidées** : `transfers`, `bills`, `deposits`, `transactions` (tout ce que créent les tests), puis réinsertion de `TRF001` et de l'historique de départ ;
+- **restaurées** : `accounts` (soldes de départ) et `invoices` (6 000 factures impayées, 20 déjà payées) ;
+- **oubliées** : sessions en mémoire (jetons de connexion, sessions `/demo` et CSRF). Le jeton fixe `TEST-TOKEN-123` reste valide ;
 - **inchangées** : `users`, `agents`, `clients`. Les identifiants de démo restent valides.
 
 Protection :
@@ -163,7 +183,9 @@ Créées au premier démarrage et restaurées à l'identique par `POST /api/rese
 | Clients | `CL001` … `CL020` : l'agent `agentNNN` gère le client `CLNNN` |
 | Comptes | `ACC001` … `ACC020` : le client `CLNNN` possède le compte `ACCNNN` (30 000 à 49 000 MAD). C'est le compte de `GET /api/account/balance` pour `agentNNN` |
 | Factures impayées | 6 000 : `FAC-2026-00001` … `FAC-2026-06000`, 300 par client (facture *k* → client `CL((k−1) mod 20 + 1)`), de 20 à 800 MAD |
-| Transfert | `TRF001` (`ACC001` → `ACC002`, 500 MAD) |
+| Factures déjà payées | 20 : `FAC-2025-000NN` pour le client `CLNNN` (ex. `FAC-2025-00003` → `CL003`) ; leur paiement renvoie toujours 409 |
+| Historique | 13 à 32 mouvements par compte, de juin à novembre 2026, lus par `GET /api/agent/history` : `card_payment`, `transfer` (dont quelques-uns en EUR), `deposit`, `transfer_in`, `withdrawal`, `bill_payment` ; la plupart `completed`, quelques `rejected`, et `pending` pour certains de la dernière semaine. `TRX001` à `TRX431` au total |
+| Transfert | `TRF001` (`ACC001` → `ACC002`, 500 MAD). Les tests créent ensuite `TRF002`, `BILL001`, `DEP001`… |
 
 Les CSV de `docs/samples/` (`parcours-bancaire-5000.csv`, `users-login*.csv`) sont générés à partir de ces données par
 `docs/samples/generate-parcours-bancaire.mjs`.
@@ -182,7 +204,7 @@ Les CSV de `docs/samples/` (`parcours-bancaire-5000.csv`, `users-login*.csv`) so
 | Paiement de facture | **Facture déjà payée** | **409** |
 | Dépôt | Compte existant ; crédite le compte | 404 |
 
-Déclencheurs volontaires : `destinationAccount` = `LOCKED` (409), `NOTFOUND` (404), `ERROR500` (500) ; `billNumber` = `NOTFOUND` (404).
+Déclencheurs volontaires : `destinationAccount` = `LOCKED` (409), `NOTFOUND` (404), `ERROR500` (500) ; `billNumber` = `NOTFOUND` (404) ou une facture `FAC-2025-000NN` du client (409) ; un montant supérieur au solde (ex. 100 000 MAD) donne 422.
 En plus, les erreurs aléatoires de `ERROR_RATE` (ci-dessus) s'appliquent aux virements, factures et dépôts.
 
 ## Authentification : 4 modes acceptés

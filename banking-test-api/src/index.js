@@ -9,7 +9,7 @@ import express from 'express'
 import cors from 'cors'
 import promClient from 'prom-client'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { db, nextId, resetDatabase, resetTestData } from './db.js'
+import { db, nextId, resetDatabase, resetTestData, dataSummary } from './db.js'
 import { latencyConfig, rollSimulatedOutcome, errorSimulationConfig, capacityConfig, overloadOutcome, csrfConfig } from './config.js'
 
 const app = express()
@@ -750,15 +750,26 @@ app.post('/demo/transfer-form', express.urlencoded({ extended: false }), async (
   res.status(200).json({ success: true, status: 'accepted', reference: `DEMO-${demoId(4).toUpperCase()}`, account, amount: value })
 })
 
+/** Oublie les sessions en mémoire (connexions sauf le jeton fixe, /demo, CSRF) ; renvoie leur nombre. */
+function clearSessions() {
+  const cleared = tokens.size - 1 + demoSessions.size + demoFormTokens.size + csrfSessions.size
+  for (const token of tokens.keys()) if (token !== STATIC_TOKEN) tokens.delete(token)
+  demoSessions.clear()
+  demoFormTokens.clear()
+  csrfSessions.clear()
+  return cleared
+}
+
 // ============================================================
 // POST /api/reset — réinitialise toutes les données de test fictives à leur
-// état de départ (aucune authentification requise : c'est un utilitaire de
-// test, pas une opération bancaire). Le jeton statique TEST-TOKEN-123 reste
-// valide après un reset (voir tokens ci-dessus, jamais vidé par ceci).
+// état de départ et oublie les sessions en mémoire (aucune authentification
+// requise : c'est un utilitaire de test, pas une opération bancaire). Le jeton
+// statique TEST-TOKEN-123 reste valide. Renvoie le contenu de la base obtenue.
 // ============================================================
 app.post('/api/reset', (_req, res) => {
   resetDatabase()
-  res.status(200).json({ success: true, message: 'Données de test réinitialisées.' })
+  const sessionsCleared = clearSessions()
+  res.status(200).json({ success: true, message: 'Données de test réinitialisées.', summary: dataSummary(), sessionsCleared })
 })
 
 // ============================================================
@@ -796,12 +807,7 @@ app.post('/api/admin/reset', (req, res) => {
   }
   const started = Date.now()
   const { tablesCleared, tablesRestored, deletedRows } = resetTestData()
-  // Sessions en mémoire : jetons de connexion (sauf le jeton fixe) et sessions /demo.
-  const sessionsCleared = tokens.size - 1 + demoSessions.size + demoFormTokens.size + csrfSessions.size
-  for (const token of tokens.keys()) if (token !== STATIC_TOKEN) tokens.delete(token)
-  demoSessions.clear()
-  demoFormTokens.clear()
-  csrfSessions.clear()
+  const sessionsCleared = clearSessions()
   res.status(200).json({
     status: 'reset_ok',
     tables_cleared: tablesCleared,

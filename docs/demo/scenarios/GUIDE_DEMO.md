@@ -37,13 +37,17 @@ Données de départ réelles (lues dans `banking-test-api/banking.db` après un 
 | accounts | `ACC001` … `ACC020` : le client `CLNNN` possède `ACCNNN` (30 000 à 49 000 MAD) ; détail dans `banking-test-api/README.md` |
 | clients | `CL001` … `CL020` : l'agent `agentNNN` gère le client `CLNNN` |
 | transfers | `TRF001` (ACC001 → ACC002, 500) |
-| invoices | 6 000 factures impayées `FAC-2026-00001` … `FAC-2026-06000` (300 par client) ; une facture payée deux fois renvoie 409 |
+| transactions | 431 mouvements (13 à 32 par compte, juin à novembre 2026), lus par `GET /api/agent/history` |
+| invoices | 6 000 factures impayées `FAC-2026-00001` … `FAC-2026-06000` (300 par client) ; une facture payée deux fois renvoie 409 ; 20 factures déjà payées `FAC-2025-000NN` (client `CLNNN`) |
 
 > **À savoir sur banking-test-api** (lu dans `src/index.js`) :
-> - 7 % des requêtes d'écriture valides reçoivent un **409 ou 500 aléatoire** (virement, facture, dépôt).
->   Quelques échecs pendant une charge sont donc **normaux**. Une exécution avec au moins un échec finit en **FAILED**.
-> - Un virement **ne débite pas** le solde : aucun « solde insuffisant » n'est possible.
-> - `POST /api/bills/pay` crée la facture payée. Le `billNumber` est une référence libre (sauf `NOTFOUND`, qui donne 404).
+> - Par défaut, 7 % des requêtes d'écriture valides reçoivent un **409 ou 500 aléatoire** (virement, facture, dépôt).
+>   Quelques échecs pendant une charge sont donc **normaux** ; au-delà du taux d'erreurs maximal du scénario, l'exécution finit en **« Seuils dépassés »**.
+>   Démarrer la cible avec `ERROR_RATE=0` pour les supprimer.
+> - Un virement **débite** le compte source (le national crédite aussi le destinataire) : un montant supérieur au solde donne **422**.
+>   PATCH et PUT ajustent les soldes, DELETE rembourse la source.
+> - `POST /api/bills/pay` paie une facture **existante** : numéro `FAC-2026-NNNNN` du client et montant exact de la facture, sinon 404 ou 400.
+>   Une facture ne se paie qu'une fois (409 ensuite) ; les factures `FAC-2025-000NN` sont déjà payées.
 
 ### 0.3 Créer l'application
 

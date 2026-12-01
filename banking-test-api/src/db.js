@@ -127,6 +127,8 @@ try {
 //               (c'est aussi le compte affiché par GET /api/account/balance de agentNNN)
 //   6 000 factures impayées FAC-2026-00001 … FAC-2026-06000, 300 par client
 //               (facture k -> client CL((k-1) % 20 + 1)), de 20 à 800 MAD
+//   20 factures déjà payées FAC-2025-00001 … FAC-2025-00020 (client CLNNN)
+//   historique  de 13 à 32 mouvements par compte, juin à novembre 2026 (seedHistory)
 //
 // Mots de passe de démo (fictifs, documentés dans README.md) : agent001 / test123
 // (inchangé), puis agentNNN / testNNN.
@@ -198,6 +200,7 @@ function seedTestData() {
   db.prepare(
     `INSERT INTO transactions (id, account_id, type, amount, currency, status, date) VALUES (?, ?, ?, ?, ?, ?, ?)`
   ).run('TRX002', 'ACC001', 'deposit', 1200, 'MAD', 'completed', '2026-08-12')
+  seedHistory()
 
   // Transfert de démo avec un id fixe (TRF001) : sert de cible toute prête
   // pour les scénarios recommandés PUT/PATCH/DELETE /api/transfers/:id
@@ -207,6 +210,82 @@ function seedTestData() {
     `INSERT INTO transfers (id, source_account, destination_account, destination_country, amount, currency, kind, status, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run('TRF001', 'ACC001', 'ACC002', null, 500, 'MAD', 'national', 'completed', '2026-08-15T09:00:00.000Z')
+}
+
+// ============================================================
+// Historique de départ de chaque compte (GET /api/agent/history) : de 12 à 30
+// mouvements de juin à novembre 2026, plus le paiement d'une facture déjà payée.
+// Seulement dans `transactions` : les virements, paiements et dépôts créés par
+// les tests repartent toujours de TRF002, BILL001 et DEP001. Générateur fixe
+// distinct de celui des factures, dont les montants ne changent donc pas.
+//
+// Factures déjà payées FAC-2025-00001 … FAC-2025-00020 (une par client) : un
+// paiement renvoie toujours 409, sans avoir à payer deux fois une facture.
+// ============================================================
+const HISTORY_KINDS = [
+  { type: 'card_payment', weight: 4, min: 15, max: 2500, step: 0.01 },
+  { type: 'transfer', weight: 4, min: 100, max: 6000, step: 1 },
+  { type: 'deposit', weight: 3, min: 500, max: 15000, step: 50 },
+  { type: 'transfer_in', weight: 2, min: 200, max: 10000, step: 1 },
+  { type: 'withdrawal', weight: 2, min: 200, max: 3000, step: 100 },
+  { type: 'bill_payment', weight: 2, min: 20, max: 800, step: 0.01 },
+]
+const HISTORY_START = Date.UTC(2026, 5, 1) // 1er juin 2026
+const HISTORY_DAYS = 183 // jusqu'au 30 novembre 2026
+const HISTORY_PENDING_FROM = '2026-11-24' // seuls les mouvements récents peuvent être en attente
+export const DEMO_PAID_BILL_NUMBER = (n) => `FAC-2025-${String(n).padStart(5, '0')}`
+
+function seedHistory() {
+  const random = seededRandom(4242)
+  const totalWeight = HISTORY_KINDS.reduce((sum, kind) => sum + kind.weight, 0)
+  const pickKind = () => {
+    let roll = random() * totalWeight
+    return HISTORY_KINDS.find((kind) => (roll -= kind.weight) < 0) ?? HISTORY_KINDS[0]
+  }
+  const pickDate = () => new Date(HISTORY_START + Math.floor(random() * HISTORY_DAYS) * 86_400_000).toISOString().slice(0, 10)
+  const pickAmount = ({ min, max, step }) => Math.round((min + random() * (max - min)) / step) * step
+
+  const entries = []
+  const insertPaidInvoice = db.prepare(`INSERT INTO invoices (bill_number, client_id, amount, status, paid_at) VALUES (?, ?, ?, 'paid', ?)`)
+  for (let n = 1; n <= DEMO_AGENT_COUNT; n++) {
+    const account = `ACC${pad3(n)}`
+    const paidAmount = Math.round(pickAmount({ min: 20, max: 800, step: 0.01 }) * 100) / 100
+    const paidDate = pickDate()
+    insertPaidInvoice.run(DEMO_PAID_BILL_NUMBER(n), `CL${pad3(n)}`, paidAmount, `${paidDate}T10:00:00.000Z`)
+    entries.push({ account, type: 'bill_payment', amount: paidAmount, currency: 'MAD', status: 'completed', date: paidDate })
+
+    const count = 12 + Math.floor(random() * 19)
+    for (let i = 0; i < count; i++) {
+      const kind = pickKind()
+      const date = pickDate()
+      const roll = random()
+      const status = date >= HISTORY_PENDING_FROM && roll < 0.4 ? 'pending' : roll > 0.96 ? 'rejected' : 'completed'
+      const currency = kind.type === 'transfer' && random() < 0.15 ? 'EUR' : 'MAD'
+      entries.push({ account, type: kind.type, amount: Math.round(pickAmount(kind) * 100) / 100, currency, status, date })
+    }
+  }
+
+  // Identifiants TRX003, TRX004… dans l'ordre chronologique (TRX001 et TRX002 existent déjà).
+  entries.sort((a, b) => a.date.localeCompare(b.date) || a.account.localeCompare(b.account))
+  const insertTransaction = db.prepare(
+    `INSERT INTO transactions (id, account_id, type, amount, currency, status, date) VALUES (?, ?, ?, ?, ?, ?, ?)`
+  )
+  entries.forEach((e, i) => insertTransaction.run(`TRX${pad3(i + 3)}`, e.account, e.type, e.amount, e.currency, e.status, e.date))
+}
+
+/** Contenu actuel de la base, renvoyé par POST /api/reset pour vérifier l'état de départ. */
+export function dataSummary() {
+  const count = (sql) => Number(db.prepare(`SELECT COUNT(*) AS n FROM ${sql}`).get().n)
+  return {
+    agents: count('agents'),
+    accounts: count('accounts'),
+    transactions: count('transactions'),
+    transfers: count('transfers'),
+    unpaidInvoices: count(`invoices WHERE status = 'unpaid'`),
+    paidInvoices: count(`invoices WHERE status = 'paid'`),
+    billPayments: count('bills'),
+    deposits: count('deposits'),
+  }
 }
 
 function seedInitialData() {
@@ -274,18 +353,22 @@ export function nextId(prefix) {
 // reset au lieu de repartir des mêmes id de démo prévisibles).
 // ============================================================
 export function resetDatabase() {
-  db.exec(`
-    DELETE FROM transfers;
-    DELETE FROM bills;
-    DELETE FROM invoices;
-    DELETE FROM deposits;
-    DELETE FROM transactions;
-    DELETE FROM accounts;
-    DELETE FROM agents;
-    DELETE FROM clients;
-    DELETE FROM users;
-  `)
-  seedInitialData()
+  // Vidage et réensemencement dans une seule transaction : jamais de base à moitié vide.
+  inTransaction(() => {
+    db.exec(`
+      DELETE FROM transfers;
+      DELETE FROM bills;
+      DELETE FROM invoices;
+      DELETE FROM deposits;
+      DELETE FROM transactions;
+      DELETE FROM accounts;
+      DELETE FROM agents;
+      DELETE FROM clients;
+      DELETE FROM users;
+    `)
+    seedReferenceData()
+    seedTestData()
+  })
   resetIdCounters()
 }
 
