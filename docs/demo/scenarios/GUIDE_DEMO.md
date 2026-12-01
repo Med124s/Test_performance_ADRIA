@@ -70,7 +70,7 @@ Dans `docs/demo/scenarios/data/` :
 
 | Fichier | Contenu | Utilisé en |
 |---|---|---|
-| `transactions.csv` | 12 lignes : `sourceAccount, destinationAccount, amount, patchAmount, putAmount, clientId, billNumber, billAmount, depositAccount, depositAmount`. Comptes réels ACC001/ACC002, client réel CL001, factures `FAC-2026-0001` à `0012` | partie 1 |
+| `transactions.csv` | 40 lignes : `sourceAccount, destinationAccount, amount, patchAmount, putAmount, clientId, billNumber, billAmount, depositAccount, depositAmount`. Comptes réels ACC001/ACC002, client réel CL001, factures impayées réelles de CL001 (`FAC-2026-00501`, `00561`, `00761`…) avec leur montant exact. Générées par `docs/samples/generate-parcours-bancaire.mjs` | partie 1 |
 | `users.csv` | `agent001, test123, ACC001` (le seul utilisateur réel) | partie 5 |
 | `users-invalid.csv` | 3 identifiants faux : mot de passe faux, utilisateur inexistant, casse différente | partie 6 |
 
@@ -126,8 +126,8 @@ Pour chaque requête : **Ajouter une étape**, puis remplissez les onglets *Para
 
 ### 1.4 Données CSV et variables du scénario
 1. Dans le panneau **Données** : **Importer un fichier**, puis `data/transactions.csv`.
-   - ✔ L'aperçu affiche 12 lignes et 10 colonnes, sans alerte de variable manquante.
-2. **Distribution des lignes** : choisissez **Une ligne par utilisateur virtuel**.
+   - ✔ L'aperçu affiche 40 lignes et 10 colonnes, sans alerte de variable manquante.
+2. **Distribution des lignes** : choisissez **Une nouvelle ligne à chaque itération**. Chaque itération paie ainsi une facture différente : une facture ne se paie qu'une fois.
 3. Dans **Variables du scénario**, cliquez deux fois sur **Ajouter une variable** :
    - `currency` = `MAD` ;
    - `destinationCountry` = `MA`.
@@ -147,7 +147,8 @@ Remettez banking-test-api à zéro (0.2), puis allez à l'étape **Tester** et c
 - ✔ Étapes 4 à 6 → *Requête envoyée* : l'URL contient `/api/transfers/TRF002`.
 - ✔ Étape 2 → *Requête envoyée* : l'en-tête `Authorization` est **masqué** (`••••••`).
 - ✔ Aucun message « Connexion réussie… » ne s'affiche quand l'authentification réussit. Il n'apparaît qu'en cas d'échec.
-- Si une étape POST affiche **409 ou 500**, c'est l'erreur aléatoire de l'API : relancez le test.
+- Si « Payer une facture » répond **409 « Facture … déjà payée »**, la facture de la 1ʳᵉ ligne a été payée par un test précédent : remettez l'API à zéro (0.2), puis relancez.
+- Un autre **409 ou 500** sur une étape POST est l'erreur aléatoire de l'API (sauf avec `ERROR_RATE=0`) : relancez le test.
 
 **Variable introuvable** : ajoutez provisoirement une étape GET `/api/transfers/:id` avec la variable de chemin `id` = `${inconnue}`, puis testez.
 - ✔ L'étape échoue **sans envoyer de requête**. Message obtenu : « Variable ${inconnue} introuvable : ni capturée par une étape, ni colonne du CSV, ni variable du scénario. »
@@ -168,13 +169,13 @@ Remettez banking-test-api à zéro (0.2), puis allez à l'étape **Tester** et c
    | Itérations | vide |
 
    - ✔ L'aide du ramp-up affiche « un nouvel utilisateur toutes les 1 s ».
-2. Remettez banking-test-api à zéro (0.2), puis cliquez sur **Enregistrer et lancer**.
+2. Démarrez banking-test-api sans erreurs aléatoires (`$env:ERROR_RATE = '0'; npm start`), remettez-la à zéro (0.2), puis cliquez sur **Enregistrer et lancer**.
    - Le scénario passe de **Brouillon** à **Actif**.
 3. Page de suivi en direct (`/executions/live/<id>`), mise à jour chaque seconde :
    - progression en %, utilisateurs actifs, requêtes, succès et échecs, req/s, temps moyen ;
    - compteurs par étape.
 
-   Relevés de la répétition :
+   Relevés de la répétition du 02/10/2026 (ancien CSV, erreurs aléatoires actives : les KO sont ces erreurs simulées) :
 
    | t | Statut | Progression | VU actifs | Requêtes | OK | KO | Débit |
    |---|---|---|---|---|---|---|---|
@@ -184,30 +185,36 @@ Remettez banking-test-api à zéro (0.2), puis allez à l'étape **Tester** et c
    | 17 s | RUNNING | 83 % | 3 | 186 | 181 | 5 | 11,2 req/s |
 
 4. Changez de page pendant l'exécution : ✔ le suivi continue (indicateur global) et la fenêtre de résultat s'ouvre à la fin.
-5. Fenêtre de fin, avec **Voir le détail de l'exécution** et **Voir le rapport**. Répétition :
-   - **FAILED** à cause des erreurs aléatoires de l'API ;
-   - 239 requêtes, 28 itérations ;
-   - codes 200 × 159, 201 × 74, 409 × 5, 500 × 1 ;
-   - succès 97,49 %, moyenne 198 ms, P95 310 ms ;
-   - 0 erreur autre que les 409/500 simulés.
+5. Fenêtre de fin, avec **Voir le détail de l'exécution** et **Voir le rapport**. Attendu avec `ERROR_RATE=0` :
+   - **« Réussie »**, 0 échec, codes 200 et 201 uniquement ;
+   - environ 240 requêtes pour 26 à 28 itérations (ordre de grandeur de la répétition du 02/10/2026 : 239 requêtes, 28 itérations, moyenne 198 ms, P95 310 ms) ;
+   - jamais de 409 sur « Payer une facture » : chaque itération a sa propre facture.
+
+   Avec les erreurs aléatoires par défaut, quelques 409/500 apparaissent sur les écritures (répétition : 409 × 5 et 500 × 1 sur 239 requêtes, soit 2,5 %).
+   C'est au-delà du taux d'erreurs maximal du scénario (1 % par défaut) : l'exécution finit en **« Seuils dépassés »**.
 
 ### Vérifier la distribution du CSV
-Une ligne par VU : avec 3 VU, seules les **lignes 1 à 3** doivent être utilisées. Pour le vérifier, comptez les factures reçues par l'API (lecture seule) :
+Une nouvelle ligne à chaque itération : chaque itération prend la ligne suivante du CSV, donc une facture différente. Pour le vérifier, listez les factures reçues par l'API (lecture seule) :
 
 ```powershell
-python -c "import sqlite3;c=sqlite3.connect('file:D:/Adria_Stage/Test_performance_ADRIA/banking-test-api/banking.db?mode=ro',uri=True);print(c.execute('select bill_number,count(*) from bills group by 1').fetchall())"
+python -c "import sqlite3;c=sqlite3.connect('file:D:/Adria_Stage/Test_performance_ADRIA/banking-test-api/banking.db?mode=ro',uri=True);print(c.execute('select bill_number,count(*) from bills group by 1 order by 1').fetchall())"
 ```
 
-- Répétition : `FAC-2026-0001` × 9, `0002` × 7, `0003` × 9. Aucune autre ligne.
+- Attendu : autant de factures que d'itérations, chacune × 1, et ce sont les premières lignes du CSV (`FAC-2026-00501`, `00561`, `00761`…).
+- Les 40 lignes suffisent pour les 26 à 28 itérations : aucune ligne n'est réutilisée.
 
-Ensuite, **modifiez le scénario** (partie 4), passez à **Une nouvelle ligne à chaque itération**, remettez l'API à zéro et relancez.
-- Répétition : FAC-2026-0001 à 0012 ont toutes été utilisées.
-- 230 requêtes, 26 itérations, 409 × 2, succès 99,13 %, P95 320 ms.
+Ensuite, **modifiez le scénario** (partie 4), passez à **Une ligne par utilisateur virtuel**, remettez l'API à zéro et relancez.
+- Attendu : seules les **lignes 1 à 3** sont utilisées, une par VU : `FAC-2026-00501`, `00561` et `00761`, chacune × 1.
+- Chaque VU rejoue sa ligne : dès sa 2ᵉ itération, « Payer une facture » répond **409 « Facture déjà payée »**, soit environ 1 requête sur 9.
+  L'exécution finit donc en **« Seuils dépassés »**. C'est attendu : une donnée à usage unique, comme une facture, demande une nouvelle ligne à chaque itération.
+- Remettez ensuite **Une nouvelle ligne à chaque itération**.
 
 ### Isolation par utilisateur virtuel
 Chaque itération modifie et supprime **son propre** virement : jamais celui d'un autre VU.
 - Répétition : 27 itérations avec virement, **27 transferId distincts**, 0 mélange. Second lancement : 26 sur 26.
-- Pour le vérifier : **Voir le détail de l'exécution**. L'API renvoie `virtualUser`, `iteration` et `requestUrl` pour chaque résultat, mais la page de détail **ne les affiche pas encore** (limite connue).
+- Pour le vérifier : **Voir le détail de l'exécution** → **Résultats par étape**, puis ouvrez « Modifier le montant (PATCH) ».
+  - ✔ Chaque requête affiche son VU et son itération ; filtrez sur un VU.
+  - ✔ Ouvrez une requête dont le détail complet est conservé (icône loupe) : son **URL finale** contient le `transferId` capturé par ce VU.
 
 ---
 
@@ -241,7 +248,7 @@ Créez `DEMO — Connexion utilisateurs (users.csv)` :
 | 2 | Solde avec le jeton capturé | GET `/api/account/balance`, en-tête `Authorization` = `Bearer ${token}` | 200 · `"account":"ACC001"` | — |
 
 - **Tester** : ✔ 2/2, le jeton est capturé puis réutilisé.
-- **Lancer** : ✔ répétition **SUCCESS, 12 requêtes**, soit 6 connexions et 6 soldes, tous en 200.
+- **Lancer** : ✔ répétition **« Réussie »**, 12 requêtes, soit 6 connexions et 6 soldes, tous en 200.
 
 ## 6. Test négatif (`users-invalid.csv`)
 
@@ -251,7 +258,7 @@ Créez `DEMO — Connexion refusée (users-invalid.csv)` :
 - CSV `data/users-invalid.csv`, **Une nouvelle ligne à chaque itération** ;
 - 1 VU, 3 itérations.
 
-- ✔ Répétition : **SUCCESS**, codes `[401, 401, 401]`. Les trois refus étaient attendus, ce sont donc des succès.
+- ✔ Répétition : **« Réussie »**, codes `[401, 401, 401]`. Les trois refus étaient attendus, ce sont donc des succès.
 
 ---
 
@@ -279,16 +286,16 @@ Sur `DEMO — Connexion utilisateurs` :
    - **Archiver** ✔ les scénarios disparaissent de la liste et sont visibles avec le filtre des archivés. Puis **Restaurer**.
    - **Supprimer définitivement** ✔ la fenêtre d'impact affiche le total d'étapes, d'exécutions et de planifications, puis un résultat par scénario.
 
-## 9. Pendant une exécution, puis annulation (limite connue)
+## 9. Pendant une exécution, puis annulation
 
-1. Lancez `DEMO — Parcours bancaire` (20 s).
+1. Remettez banking-test-api à zéro (0.2), puis lancez `DEMO — Parcours bancaire` (20 s).
 2. Pendant l'exécution, essayez :
    - d'**Enregistrer** une modification → ✔ refus 409 ;
    - de **Désactiver** → ✔ refus 409 ;
    - de **Supprimer définitivement** → ✔ refus 409.
 3. Après environ 5 s : **Annuler l'exécution**, puis confirmez.
-   - ✔ Le statut passe à **CANCELLED**.
-   - ⚠ **Limite connue** : les résultats déjà mesurés ne sont **pas conservés**. Le compteur en direct affichait N requêtes, mais le détail est vide.
+   - ✔ Le statut passe à **« Annulée »**.
+   - ✔ Les résultats déjà mesurés sont **conservés** : le détail montre les requêtes faites avant l'annulation, comme le compteur en direct.
 
 > Cette partie n'a pas été répétée (arrêt de la répétition, voir l'anomalie A3).
 
@@ -316,16 +323,16 @@ Sur `DEMO — Connexion utilisateurs` :
 | 0.3 Application | CONNECTED | | |
 | 1.2 Brouillon non exécutable | refus | | |
 | 1.3 Suivant grisé si invalide | oui | | |
-| 1.4 Import CSV | 12 lignes, 10 colonnes | | |
+| 1.4 Import CSV | 40 lignes, 10 colonnes | | |
 | 2 Tester | 9/9 | | |
 | 2 Variable inconnue | échec avant envoi | | |
-| 3 Exécution par VU | lignes 1 à 3 seulement | | |
-| 3 Exécution par itération | lignes 1 à 12 | | |
+| 3 Exécution par itération | « Réussie », une facture par itération | | |
+| 3 Exécution par VU | lignes 1 à 3 seulement, 409 dès la 2ᵉ itération, « Seuils dépassés » | | |
 | 3 Isolation transferId | 0 mélange | | |
 | 4 Modification | Modifié / Enregistrer / Tester | | |
-| 5 users.csv | SUCCESS, 12 requêtes | | |
-| 6 users-invalid.csv | SUCCESS, 3 × 401 | | |
+| 5 users.csv | « Réussie », 12 requêtes | | |
+| 6 users-invalid.csv | « Réussie », 3 × 401 | | |
 | 7 INACTIF | refus, planif. suspendue puis réactivée | | |
 | 8 Actions groupées | succès par scénario | | |
 | 9 409 pendant l'exécution | 3 refus | | |
-| 9 Annulation | CANCELLED, résultats perdus | | |
+| 9 Annulation | « Annulée », résultats conservés | | |

@@ -3,6 +3,7 @@
 //   parcours-bancaire-5000.csv      5 000 lignes, mode « une nouvelle ligne à chaque itération »
 //   users-login.csv                 les 20 agents, mode « une ligne par utilisateur virtuel »
 //   users-login-invalides.csv       10 identifiants faux (test négatif)
+//   ../demo/scenarios/data/transactions.csv   40 lignes pour docs/demo/scenarios/GUIDE_DEMO.md
 //
 //   cd banking-test-api ; npm start            (puis POST http://localhost:8888/api/reset)
 //   node --no-warnings docs/samples/generate-parcours-bancaire.mjs
@@ -103,6 +104,27 @@ out('users-login-invalides.csv', toCsv(['username', 'password', 'cas'], [
   { username: 'agent003', password: '', cas: 'mot de passe vide' },
   { username: '', password: '', cas: 'les deux champs vides' },
 ]))
+
+// Démo de GUIDE_DEMO.md (Connexion auto avec agent001) : comptes ACC001/ACC002 et factures de CL001 que
+// parcours-bancaire-5000.csv n'utilise pas. Graine séparée : les CSV ci-dessus ne changent pas.
+const DEMO_ROWS = 40
+const demoRandom = seededRandom(40)
+const demoBetween = (min, max) => min + Math.floor(demoRandom() * (max - min + 1))
+const demoBills = billsByClient.get('CL001').sort((a, b) => a.bill_number.localeCompare(b.bill_number))
+if (demoBills.length < DEMO_ROWS) throw new Error(`Seulement ${demoBills.length} factures de CL001 libres pour la démo.`)
+const demoRows = demoBills.slice(0, DEMO_ROWS).map((bill, i) => ({
+  sourceAccount: i % 2 ? 'ACC002' : 'ACC001',
+  destinationAccount: i % 2 ? 'ACC001' : 'ACC002',
+  amount: demoBetween(50, 250),
+  patchAmount: demoBetween(50, 250),
+  putAmount: demoBetween(50, 250),
+  clientId: 'CL001',
+  billNumber: bill.bill_number,
+  billAmount: bill.amount.toFixed(2),
+  depositAccount: i % 3 ? 'ACC001' : 'ACC002',
+  depositAmount: demoBetween(20, 100),
+}))
+writeFileSync(path.join(here, '..', 'demo', 'scenarios', 'data', 'transactions.csv'), toCsv(Object.keys(demoRows[0]), demoRows), 'utf8')
 
 console.log(`${rows.length} lignes, ${new Set(rows.map((r) => r.billNumber)).size} factures distinctes,`
   + ` solde le plus bas (cas le plus défavorable) : ${lowest.toFixed(2)} MAD`)

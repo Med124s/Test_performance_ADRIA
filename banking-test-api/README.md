@@ -187,7 +187,7 @@ Créées au premier démarrage et restaurées à l'identique par `POST /api/rese
 | Historique | 13 à 32 mouvements par compte, de juin à novembre 2026, lus par `GET /api/agent/history` : `card_payment`, `transfer` (dont quelques-uns en EUR), `deposit`, `transfer_in`, `withdrawal`, `bill_payment` ; la plupart `completed`, quelques `rejected`, et `pending` pour certains de la dernière semaine. `TRX001` à `TRX431` au total |
 | Transfert | `TRF001` (`ACC001` → `ACC002`, 500 MAD). Les tests créent ensuite `TRF002`, `BILL001`, `DEP001`… |
 
-Les CSV de `docs/samples/` (`parcours-bancaire-5000.csv`, `users-login*.csv`) sont générés à partir de ces données par
+Les CSV de `docs/samples/` (`parcours-bancaire-5000.csv`, `users-login*.csv`) et `docs/demo/scenarios/data/transactions.csv` sont générés à partir de ces données par
 `docs/samples/generate-parcours-bancaire.mjs`.
 
 ## Règles métier et codes de réponse
