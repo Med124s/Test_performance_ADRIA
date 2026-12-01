@@ -83,9 +83,14 @@ Le mode appliqué est affiché au démarrage. Réglages côté LoadPilot (applic
 # Jeton par session, renouvelé toutes les 3 écritures, sans erreur aléatoire
 $env:CSRF_MODE = 'session'; $env:CSRF_MAX_USES = '3'; $env:ERROR_RATE = '0'; npm start
 
+# Jeton lié à la connexion (portée « partagée » possible), sans limite d'utilisations, sans erreur aléatoire
+Remove-Item Env:CSRF_MAX_USES -ErrorAction SilentlyContinue; $env:CSRF_MODE = 'login'; $env:ERROR_RATE = '0'; npm start
+
 # Revenir au comportement par défaut
 Remove-Item Env:CSRF_MODE; Remove-Item Env:CSRF_MAX_USES; Remove-Item Env:ERROR_RATE; npm start
 ```
+
+Une variable `$env:` reste définie dans le terminal PowerShell jusqu'à sa fermeture : un `CSRF_MAX_USES` d'une démo précédente s'applique encore au lancement suivant, d'où le `Remove-Item` explicite. Vérifier la ligne affichée au démarrage : sans limite, elle se termine par « jeton par GET /api/csrf », sans « refusé après N écriture(s) ».
 
 Vérifié avec le moteur de LoadPilot (3 utilisateurs virtuels, 2 itérations) : en `session` avec `CSRF_MAX_USES=3` et 4 écritures par itération, 12 récupérations du jeton et 6 renouvellements après un 403, aucune erreur ; en `login` avec la portée partagée, une seule récupération pour tout le test ; sans protection côté LoadPilot, chaque écriture est refusée en 403.
 
