@@ -14,6 +14,7 @@ import StressResultCard from '../components/StressResultCard'
 import StressSeriesPanel from '../components/StressSeriesPanel'
 import ExtremesPanel from './execution-report/ExtremesPanel'
 import { KeepToggle, RetentionNotice } from './execution-report/Retention'
+import { CsrfNotice } from './execution-report/CsrfNotice'
 import { saveBlob } from '../utils/download'
 
 // Exports du rapport générés par le serveur : Excel et PDF.
@@ -159,6 +160,7 @@ function SpringExecutionReport({ id }: { id: string }) {
       </div>
 
       <RetentionNotice retention={report.retention} />
+      <CsrfNotice csrf={report.csrf} stress={!!report.stress} />
 
       <div className="pt-card mb-3 py-2 px-3">
         <div className="row g-2 align-items-center text-muted" style={{ fontSize: '13px' }}>

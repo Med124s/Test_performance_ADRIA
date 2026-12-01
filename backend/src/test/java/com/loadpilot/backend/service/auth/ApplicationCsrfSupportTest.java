@@ -114,6 +114,9 @@ class ApplicationCsrfSupportTest {
         refused(csrf("/api/csrf", null, "X-CSRF-Token", null, CsrfScope.SHARED), app(), "suit la session de la Connexion auto");
 
         Application app = loginApp();
+        // Double-submit : le cookie est propre a chaque utilisateur virtuel.
+        refused(csrf("/api/csrf", CsrfTokenSource.COOKIE, "XSRF-TOKEN", "X-XSRF-TOKEN", CsrfScope.SHARED), app,
+                "suit les cookies de chaque utilisateur virtuel");
         support.apply(csrf("/api/csrf", null, "X-CSRF-Token", null, CsrfScope.SHARED), app, true);
         assertThat(app.getCsrfScope()).isEqualTo(CsrfScope.SHARED);
 

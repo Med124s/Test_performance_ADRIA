@@ -232,4 +232,7 @@
     <!-- Protection CSRF d'une application - voir changes/047-application-csrf.xml. -->
     <include file="db/changelog/changes/047-application-csrf.xml"/>
 
+    <!-- Compteurs de la protection CSRF d'une execution - voir changes/048-execution-csrf-counters.xml. -->
+    <include file="db/changelog/changes/048-execution-csrf-counters.xml"/>
+
 </databaseChangeLog>

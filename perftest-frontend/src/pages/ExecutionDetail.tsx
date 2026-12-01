@@ -21,6 +21,7 @@ import { BackendExecutionDetailResponse, BackendStepReportEntry } from '../types
 import { useExecutionMonitor } from '../context/ExecutionMonitorContext'
 import StepRequestsExplorer from './execution-detail/StepRequestsExplorer'
 import { RetentionNotice } from './execution-report/Retention'
+import { CsrfNotice } from './execution-report/CsrfNotice'
 import StressResultCard from '../components/StressResultCard'
 import StressSeriesPanel from '../components/StressSeriesPanel'
 import SeriesRunCancelDialog from '../components/SeriesRunCancelDialog'
@@ -270,6 +271,7 @@ function SpringExecutionDetail({ id }: { id: string }) {
       </div>
 
       <RetentionNotice retention={execution.retention} />
+      <CsrfNotice csrf={execution.csrf} stress={execution.loadMode === 'STRESS'} />
       <StepRequestsExplorer
         executionId={id}
         virtualUsers={execution.virtualUsers}

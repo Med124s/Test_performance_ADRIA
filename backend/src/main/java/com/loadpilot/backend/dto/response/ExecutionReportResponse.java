@@ -38,7 +38,9 @@ public record ExecutionReportResponse(
         com.loadpilot.backend.enums.LoadMode loadMode,
         StressResultResponse stress,
         /** Serie d'essais de stress de l'execution ; null hors serie. */
-        StressSeriesRefResponse series
+        StressSeriesRefResponse series,
+        /** Protection CSRF : requetes ajoutees par LoadPilot ; null sans protection. */
+        CsrfCountersResponse csrf
 ) {
     /** Execution en mode manuel. */
     public ExecutionReportResponse(String id, String scenarioId, String scenarioName, String applicationId, String applicationName,
@@ -48,7 +50,7 @@ public record ExecutionReportResponse(
             ResultsRetentionResponse retention) {
         this(id, scenarioId, scenarioName, applicationId, applicationName, status, startedAt, finishedAt, duration, errorMessage,
                 virtualUsers, rampUpSeconds, durationSeconds, iterations, triggeredByUsername, pausedDurationMs, statistics, steps,
-                errors, thresholds, retention, com.loadpilot.backend.enums.LoadMode.MANUAL, null, null);
+                errors, thresholds, retention, com.loadpilot.backend.enums.LoadMode.MANUAL, null, null, null);
     }
 
     /** Seuil de taux d'erreurs (toujours present) et seuil de P95 (null = aucun) ; ok = seuil respecte. */

@@ -389,14 +389,14 @@ describe('Applications — onglets de la modale', () => {
     expect(screen.getByLabelText(/Protection CSRF/)).toBeChecked()
     expect(screen.getByLabelText(/Nom du cookie/)).toHaveValue('XSRF-TOKEN')
 
-    // Portée partagée sans Connexion auto : refusée avant l'envoi, comme par le serveur.
+    // Portée partagée avec un jeton en cookie : refusée avant l'envoi, comme par le serveur.
     fireEvent.click(screen.getByRole('radio', { name: 'Partagée (Connexion auto)' }))
     fireEvent.click(tab(/Général/))
     fireEvent.click(screen.getByRole('button', { name: /Enregistrer et tester/ }))
     expect(api.update).not.toHaveBeenCalled()
     expect(tab(/Authentification/)).toHaveAttribute('aria-selected', 'true')
     expect(marker('auth')).toHaveClass('error')
-    expect(screen.getByText(/suit la session de la Connexion auto/)).toBeVisible()
+    expect(screen.getByText(/suit les cookies de chaque utilisateur virtuel/)).toBeVisible()
 
     fireEvent.click(screen.getByRole('radio', { name: 'Par utilisateur virtuel' }))
     fireEvent.click(screen.getByRole('button', { name: /Enregistrer et tester/ }))

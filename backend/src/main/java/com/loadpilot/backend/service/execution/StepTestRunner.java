@@ -441,9 +441,8 @@ public class StepTestRunner {
     /** Recupere le jeton CSRF avec le client et les cookies du test ; message d'echec, ou null s'il est obtenu (et masque). */
     private static String fetchCsrfToken(CsrfProtection csrf, HttpClient following, VirtualUserCookieJar cookies, TestRunPlan plan,
             ResolvedAuth auth, VariableContext variables, Set<String> secrets) {
-        CsrfProtection.Fetch fetch = csrf.fetch(following, cookies, plan.applicationBaseUrl(), auth, plan.network());
+        CsrfProtection.Fetch fetch = csrf.obtain(following, cookies, plan.applicationBaseUrl(), auth, plan.network(), variables, 0);
         if (!fetch.ok()) return fetch.error() + ".";
-        variables.updateCsrfToken(fetch.token());
         secrets.add(fetch.token());
         return null;
     }

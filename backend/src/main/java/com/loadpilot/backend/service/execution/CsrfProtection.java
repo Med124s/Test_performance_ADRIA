@@ -1,6 +1,7 @@
 package com.loadpilot.backend.service.execution;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.loadpilot.backend.enums.CsrfScope;
 import com.loadpilot.backend.enums.CsrfTokenSource;
 import com.loadpilot.backend.service.auth.ApplicationAuthSpec;
 import com.loadpilot.backend.service.auth.CsrfSpec;
@@ -19,12 +20,16 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.LongSupplier;
 
 /**
  * Protection CSRF a l'execution, commune au moteur et au test d'un scenario : requetes concernees, recuperation du jeton
  * avec le client, les cookies et l'authentification de l'utilisateur virtuel, en-tete ajoute. Le jeton vit dans le
  * VariableContext de l'utilisateur virtuel (${csrfToken}) et s'oublie avec ses cookies au debut de chaque iteration.
- * La requete de recuperation ne compte pas dans les resultats ; elle est comptee a part (fetches, failures).
+ * Portee partagee : un seul jeton pour l'execution, lie a la session de la Connexion auto (recupere de nouveau apres
+ * son renouvellement). Un 403 obtenu avec un jeton le fait oublier (renewAfter) : l'appelant rejoue une fois.
+ * La requete de recuperation ne compte pas dans les resultats ; elle est comptee a part (Counters).
  */
 public final class CsrfProtection {
 
@@ -42,18 +47,43 @@ public final class CsrfProtection {
         }
     }
 
+    /** Requetes de recuperation envoyees, recuperations sans jeton, renouvellements apres un 403. */
+    public record Counters(long fetches, long failures, long renewals) {
+    }
+
+    /** Jeton partage et generation de la Connexion auto avec laquelle il a ete obtenu. */
+    private record SharedToken(String token, long authGeneration) {
+    }
+
+    /** Pause minimale entre deux recuperations du jeton partage apres un echec (meme regle que la reconnexion). */
+    static final long SHARED_RETRY_COOLDOWN_NANOS = RenewableApplicationAuth.RETRY_COOLDOWN_NANOS;
+
     private final CsrfSpec spec;
     private final ObjectMapper objectMapper;
     private final ProxyAuthorization proxyAuthorization;
     private final long timeoutSeconds;
+    private final LongSupplier nanoClock;
     private final AtomicLong fetches = new AtomicLong();
     private final AtomicLong failures = new AtomicLong();
+    private final AtomicLong renewals = new AtomicLong();
+    // Portee partagee : jeton en vigueur et dernier echec (rendu tel quel pendant la pause).
+    private final ReentrantLock sharedLock = new ReentrantLock();
+    private volatile SharedToken shared;
+    private Fetch sharedFailure;
+    private long sharedFailureAuthGeneration;
+    private long sharedFailedAtNanos;
 
     CsrfProtection(CsrfSpec spec, ObjectMapper objectMapper, ProxyAuthorization proxyAuthorization, long timeoutSeconds) {
+        this(spec, objectMapper, proxyAuthorization, timeoutSeconds, System::nanoTime);
+    }
+
+    CsrfProtection(CsrfSpec spec, ObjectMapper objectMapper, ProxyAuthorization proxyAuthorization, long timeoutSeconds,
+            LongSupplier nanoClock) {
         this.spec = spec;
         this.objectMapper = objectMapper;
         this.proxyAuthorization = proxyAuthorization;
         this.timeoutSeconds = timeoutSeconds;
+        this.nanoClock = nanoClock;
     }
 
     /** Protection de l'application ; null si elle est desactivee. */
@@ -65,14 +95,123 @@ public final class CsrfProtection {
         return spec;
     }
 
-    /** Requetes de recuperation envoyees (jeton deja en cookie : aucune). */
-    long fetches() {
-        return fetches.get();
+    /** Compteurs de l'execution (jeton deja en cookie : aucune requete de recuperation). */
+    Counters counters() {
+        return new Counters(fetches.get(), failures.get(), renewals.get());
     }
 
-    /** Recuperations sans jeton. */
-    long failures() {
-        return failures.get();
+    private boolean shared() {
+        return spec.scope() == CsrfScope.SHARED;
+    }
+
+    /**
+     * Jeton a envoyer, recupere au besoin et range dans ${csrfToken} : celui de l'utilisateur virtuel, ou le jeton partage
+     * (recupere une seule fois, et de nouveau si la Connexion auto "authGeneration" est plus recente que la sienne).
+     */
+    Fetch obtain(HttpClient client, CookieHandler cookies, String applicationBaseUrl, ResolvedAuth auth, NetworkProfile network,
+            VariableContext variables, long authGeneration) {
+        Fetch result;
+        if (!shared()) {
+            if (variables.csrfToken() != null) return new Fetch(variables.csrfToken(), null, null);
+            result = fetch(client, cookies, applicationBaseUrl, auth, network);
+        } else {
+            result = obtainShared(client, cookies, applicationBaseUrl, auth, network, authGeneration);
+        }
+        if (result.ok()) variables.updateCsrfToken(result.token());
+        return result;
+    }
+
+    private Fetch obtainShared(HttpClient client, CookieHandler cookies, String applicationBaseUrl, ResolvedAuth auth,
+            NetworkProfile network, long authGeneration) {
+        // Un VU encore sur l'ancienne connexion garde le jeton recent : son 401 renouvellera d'abord sa connexion.
+        SharedToken now = shared;
+        if (now != null && now.authGeneration() >= authGeneration) return new Fetch(now.token(), null, null);
+        sharedLock.lock();
+        try {
+            now = shared;
+            if (now != null && now.authGeneration() >= authGeneration) return new Fetch(now.token(), null, null);
+            // Echec recent avec cette connexion : pas de nouvelle requete pendant la pause.
+            if (sharedFailure != null && sharedFailureAuthGeneration == authGeneration
+                    && nanoClock.getAsLong() - sharedFailedAtNanos < SHARED_RETRY_COOLDOWN_NANOS) {
+                return sharedFailure;
+            }
+            Fetch fetched = fetch(client, cookies, applicationBaseUrl, auth, network);
+            if (fetched.ok()) {
+                shared = new SharedToken(fetched.token(), authGeneration);
+                sharedFailure = null;
+            } else {
+                sharedFailure = fetched;
+                sharedFailureAuthGeneration = authGeneration;
+                sharedFailedAtNanos = nanoClock.getAsLong();
+            }
+            return fetched;
+        } finally {
+            sharedLock.unlock();
+        }
+    }
+
+    /**
+     * 403 obtenu avec le jeton "used" : il est oublie (jeton partage : seulement s'il est encore en vigueur, un autre VU a
+     * pu le renouveler entre-temps) ; l'appelant rejoue une fois avec le jeton suivant.
+     */
+    void renewAfter(String used, VariableContext variables) {
+        if (used.equals(variables.csrfToken())) variables.updateCsrfToken(null);
+        if (!shared()) {
+            renewals.incrementAndGet();
+            return;
+        }
+        sharedLock.lock();
+        try {
+            SharedToken now = shared;
+            if (now != null && now.token().equals(used)) {
+                shared = null;
+                renewals.incrementAndGet();
+            }
+        } finally {
+            sharedLock.unlock();
+        }
+    }
+
+    /** Une requete de l'utilisateur virtuel avec la connexion "authGeneration". */
+    Attempt attempt(long authGeneration) {
+        return new Attempt(this, authGeneration);
+    }
+
+    /** Une requete : connexion utilisee et jeton envoye (en-tete ou ${csrfToken}), qu'un 403 fait renouveler. */
+    static final class Attempt {
+        private final CsrfProtection protection;
+        private final long authGeneration;
+        private String sent;
+
+        private Attempt(CsrfProtection protection, long authGeneration) {
+            this.protection = protection;
+            this.authGeneration = authGeneration;
+        }
+
+        Fetch obtain(HttpClient client, CookieHandler cookies, String applicationBaseUrl, ResolvedAuth auth, NetworkProfile network,
+                VariableContext variables) {
+            Fetch fetch = protection.obtain(client, cookies, applicationBaseUrl, auth, network, variables, authGeneration);
+            if (fetch.ok()) sent = fetch.token();
+            return fetch;
+        }
+
+        boolean concerns(StepExecutionSpec step, String url, String applicationBaseUrl, Set<String> stepHeaderNames) {
+            return protection.concerns(step, url, applicationBaseUrl, stepHeaderNames);
+        }
+
+        ResolvedAuth withToken(ResolvedAuth auth, String token) {
+            return protection.withToken(auth, token);
+        }
+
+        /** Jeton envoye par la requete ; null si elle n'en portait pas. */
+        String sent() {
+            return sent;
+        }
+    }
+
+    /** Connexion auto renouvelee : le jeton de l'utilisateur virtuel est oublie (le jeton partage suit la generation). */
+    void afterLogin(VariableContext variables) {
+        if (!shared()) variables.updateCsrfToken(null);
     }
 
     /** L'etape utilise ${csrfToken} : le jeton doit etre connu avant de construire la requete. */

@@ -245,6 +245,16 @@ public class Execution {
     @Column(name = "breakpoint_refusal_percent")
     private Double breakpointRefusalPercent;
 
+    /** Protection CSRF : requetes de recuperation du jeton, recuperations sans jeton, renouvellements apres un 403 ; null sans protection. */
+    @Column(name = "csrf_fetches")
+    private Long csrfFetches;
+
+    @Column(name = "csrf_failures")
+    private Long csrfFailures;
+
+    @Column(name = "csrf_renewals")
+    private Long csrfRenewals;
+
     @Builder.Default
     @OneToMany(mappedBy = "execution", fetch = FetchType.LAZY, cascade = CascadeType.ALL, orphanRemoval = true)
     private List<ExecutionStepResult> results = new ArrayList<>();

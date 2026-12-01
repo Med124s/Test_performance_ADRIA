@@ -242,6 +242,11 @@ public class ExecutionTransactionHelper {
             }
         }
         execution.setDetailSampleCapReached(detailSampleCapReached);
+        if (outcome.csrf() != null) {
+            execution.setCsrfFetches(outcome.csrf().fetches());
+            execution.setCsrfFailures(outcome.csrf().failures());
+            execution.setCsrfRenewals(outcome.csrf().renewals());
+        }
 
         // Compteurs relus en base.
         executionStepResultRepository.flush();

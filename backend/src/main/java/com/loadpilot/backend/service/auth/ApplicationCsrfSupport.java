@@ -78,6 +78,11 @@ public class ApplicationCsrfSupport {
                     + "choisissez un en-tête dédié (ex : X-CSRF-Token).");
         }
         CsrfScope scope = request.scope() != null ? request.scope() : CsrfScope.VIRTUAL_USER;
+        // Double-submit : le serveur compare l'en-tete au cookie de chaque utilisateur virtuel, un jeton partage n'y serait pas.
+        if (scope == CsrfScope.SHARED && source == CsrfTokenSource.COOKIE) {
+            throw new LoadConfigurationException("Un jeton CSRF lu dans un cookie suit les cookies de chaque utilisateur virtuel : "
+                    + "choisissez la portée « par utilisateur virtuel ».");
+        }
         checkAgainstAuth(scope, headerName, application);
 
         application.setCsrfFetchPath(fetchPath);

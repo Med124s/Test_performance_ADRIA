@@ -969,6 +969,15 @@ export interface BackendExecutionReportResponse {
   stress?: BackendStressResult | null
   /** Série d'essais de stress de l'exécution ; null/absent hors série. */
   series?: BackendStressSeriesRef | null
+  /** Protection CSRF : requêtes ajoutées par LoadPilot ; null/absent sans protection. */
+  csrf?: BackendCsrfCounters | null
+}
+
+/** Protection CSRF pendant une exécution, hors résultats : récupérations du jeton, récupérations sans jeton, renouvellements après un 403. */
+export interface BackendCsrfCounters {
+  fetches: number
+  failures: number
+  renewals: number
 }
 
 export interface BackendExecutionStepResultResponse {
@@ -1003,6 +1012,8 @@ export interface BackendExecutionDetailResponse extends BackendExecutionResponse
   /** Débit (req/s, pauses exclues) et taux d'erreurs (%), mêmes formules que les métriques ; null : rien à mesurer. */
   throughputRps?: number | null
   errorRatePercent?: number | null
+  /** Protection CSRF : requêtes ajoutées par LoadPilot ; null/absent sans protection. */
+  csrf?: BackendCsrfCounters | null
 }
 
 

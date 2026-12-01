@@ -46,6 +46,13 @@ public final class MapperSupport {
                 e.getBreakpointRefusalPercent(), e.getStressRampStep(), e.getBreakpointWindowOfferedRps());
     }
 
+    /** Compteurs de la protection CSRF ; null si l'application n'en avait pas (ou execution anterieure). */
+    public static com.loadpilot.backend.dto.response.CsrfCountersResponse executionCsrf(Execution e) {
+        if (e.getCsrfFetches() == null) return null;
+        return new com.loadpilot.backend.dto.response.CsrfCountersResponse(e.getCsrfFetches(),
+                e.getCsrfFailures() != null ? e.getCsrfFailures() : 0, e.getCsrfRenewals() != null ? e.getCsrfRenewals() : 0);
+    }
+
     /** Serie d'essais de stress de l'execution ; null hors serie. */
     @Named("executionSeries")
     public static com.loadpilot.backend.dto.response.StressSeriesRefResponse executionSeries(Execution e) {

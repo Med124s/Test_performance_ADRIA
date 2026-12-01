@@ -157,7 +157,10 @@ export function validateCsrfForm(f: CsrfForm, auth: Pick<AuthForm, 'type' | 'api
     errors.headerName = `L'en-tête « ${header} » porte déjà l'authentification de l'application : choisissez un autre en-tête pour le jeton CSRF.`
   }
 
-  if (f.scope === 'SHARED' && auth.type !== 'LOGIN_TOKEN') {
+  if (f.scope === 'SHARED' && f.tokenSource === 'COOKIE') {
+    errors.scope = 'Un jeton CSRF lu dans un cookie suit les cookies de chaque utilisateur virtuel : '
+      + 'choisissez la portée « par utilisateur virtuel ».'
+  } else if (f.scope === 'SHARED' && auth.type !== 'LOGIN_TOKEN') {
     errors.scope = 'La portée « partagée » du jeton CSRF suit la session de la Connexion auto : choisissez la Connexion auto comme '
       + 'authentification, ou la portée « par utilisateur virtuel ».'
   }

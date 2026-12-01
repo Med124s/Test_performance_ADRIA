@@ -54,6 +54,9 @@ describe('Protection CSRF : modèle', () => {
 
     expect(validateCsrfForm(enabled({ scope: 'SHARED' }), NO_AUTH).scope).toMatch(/suit la session de la Connexion auto/)
     expect(validateCsrfForm(enabled({ scope: 'SHARED' }), LOGIN)).toEqual({})
+    // Double-submit : le cookie est propre à chaque utilisateur virtuel.
+    expect(validateCsrfForm(enabled({ scope: 'SHARED', tokenSource: 'COOKIE', tokenLocation: 'XSRF-TOKEN' }), LOGIN).scope)
+      .toMatch(/suit les cookies de chaque utilisateur virtuel/)
   })
 })
 

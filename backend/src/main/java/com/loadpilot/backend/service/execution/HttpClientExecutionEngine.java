@@ -150,7 +150,7 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
         // Jeton partage, renouvele sur un 401 en "Connexion automatique".
         RenewableApplicationAuth sharedAuth = new RenewableApplicationAuth(auth, resolvedAuth, applicationBaseUrl, timeoutSeconds,
                 authenticator, recorder, network);
-        // Protection CSRF : jeton propre a chaque utilisateur virtuel ; null = desactivee.
+        // Protection CSRF : jeton propre a chaque utilisateur virtuel, ou partage ; null = desactivee.
         CsrfProtection csrf = CsrfProtection.of(auth, objectMapper, proxyAuthorization, timeoutSeconds);
 
         // Resultats de chaque utilisateur virtuel, recuperables meme apres une annulation ; en mode stress,
@@ -222,8 +222,10 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
             }
         }
 
-        if (csrf != null) {
-            log.info("Protection CSRF : {} requete(s) de recuperation du jeton, {} sans jeton.", csrf.fetches(), csrf.failures());
+        CsrfProtection.Counters csrfCounters = csrf != null ? csrf.counters() : null;
+        if (csrfCounters != null) {
+            log.info("Protection CSRF : {} requete(s) de recuperation du jeton, {} sans jeton, {} renouvellement(s) apres un 403.",
+                    csrfCounters.fetches(), csrfCounters.failures(), csrfCounters.renewals());
         }
         ResultSummary summary = stream != null ? stream.summary() : ResultSummary.of(allOutcomes);
         boolean anyFailure = summary.failures() > 0;
@@ -232,7 +234,7 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
                 ? (summary.firstFailureError() != null ? summary.firstFailureError() : "Echec inconnu")
                 : (summary.total() == 0 ? "Aucune requete n'a ete executee." : null);
 
-        return new ScenarioExecutionOutcome(allOutcomes, status, errorMessage, summary);
+        return new ScenarioExecutionOutcome(allOutcomes, status, errorMessage, summary, csrfCounters);
     }
 
     /**
@@ -280,36 +282,53 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
     }
 
 
-    /** Envoie l'etape ; en "Connexion automatique", un 401 obtenu avec le jeton de l'application declenche un renouvellement puis un nouvel essai. */
+    /**
+     * Envoie l'etape, avec au plus un nouvel essai par cause : en "Connexion automatique", un 401 obtenu avec le jeton de
+     * l'application le fait renouveler ; puis un 403 obtenu avec un jeton CSRF le fait renouveler.
+     */
     private StepOutcome executeStepWithRenewal(VirtualUserClients client, StepExecutionSpec step, int stepNumber, String applicationBaseUrl,
             RenewableApplicationAuth sharedAuth, CsrfProtection csrf, VariableContext variables, VariableSources sources, int virtualUser,
             int iteration, RequestDetailRecorder recorder, RetryAfterHandler retryAfter) {
         RenewableApplicationAuth.Current used = sharedAuth.current();
         variables.updateAuthToken(used.resolved().token());
-        StepOutcome outcome = executeStep(client, step, stepNumber, applicationBaseUrl, used.resolved(), csrf, variables, sources,
+        CsrfProtection.Attempt attempt = csrf != null ? csrf.attempt(used.generation()) : null;
+        StepOutcome outcome = executeStep(client, step, stepNumber, applicationBaseUrl, used.resolved(), attempt, variables, sources,
                 virtualUser, iteration, recorder, retryAfter);
-        if (!sharedAuth.renewable() || outcome.success() || !Integer.valueOf(401).equals(outcome.httpStatus())
-                || !usesApplicationToken(step, used.resolved()) || Thread.currentThread().isInterrupted()) {
-            return outcome;
+        if (sharedAuth.renewable() && !outcome.success() && Integer.valueOf(401).equals(outcome.httpStatus())
+                && usesApplicationToken(step, used.resolved()) && !Thread.currentThread().isInterrupted()) {
+            RenewableApplicationAuth.Current fresh = sharedAuth.renewAfter(used);
+            if (fresh == null) return withError(outcome, outcome.error() + " ; reconnexion a l'application impossible");
+            used = fresh;
+            variables.updateAuthToken(fresh.resolved().token());
+            // Jeton CSRF obtenu avec l'ancienne connexion : recupere de nouveau.
+            if (csrf != null) csrf.afterLogin(variables);
+            attempt = csrf != null ? csrf.attempt(used.generation()) : null;
+            outcome = executeStep(client, step, stepNumber, applicationBaseUrl, fresh.resolved(), attempt, variables, sources, virtualUser,
+                    iteration, recorder, retryAfter);
         }
-        RenewableApplicationAuth.Current fresh = sharedAuth.renewAfter(used);
-        if (fresh == null) {
-            return new StepOutcome(outcome.stepId(), outcome.httpStatus(), outcome.responseTimeMs(), false,
-                    outcome.error() + " ; reconnexion a l'application impossible", outcome.timestamp(), outcome.virtualUser(),
-                    outcome.iteration(), outcome.requestUrl(), outcome.detail());
+        if (attempt != null && attempt.sent() != null && !outcome.success() && Integer.valueOf(403).equals(outcome.httpStatus())
+                && !Thread.currentThread().isInterrupted()) {
+            csrf.renewAfter(attempt.sent(), variables);
+            attempt = csrf.attempt(used.generation());
+            outcome = executeStep(client, step, stepNumber, applicationBaseUrl, used.resolved(), attempt, variables, sources, virtualUser,
+                    iteration, recorder, retryAfter);
+            if (!outcome.success() && Integer.valueOf(403).equals(outcome.httpStatus())) {
+                return withError(outcome, outcome.error() + " ; refusée de nouveau avec un nouveau jeton CSRF");
+            }
         }
-        variables.updateAuthToken(fresh.resolved().token());
-        return executeStep(client, step, stepNumber, applicationBaseUrl, fresh.resolved(), csrf, variables, sources, virtualUser,
-                iteration, recorder, retryAfter);
+        return outcome;
     }
 
-    /** Recupere le jeton CSRF de l'utilisateur virtuel (son client, ses cookies) ; message d'echec, ou null s'il est obtenu. */
-    private static String fetchCsrfToken(CsrfProtection csrf, VirtualUserClients clients, String applicationBaseUrl, ResolvedAuth auth,
-            VariableContext variables) {
-        CsrfProtection.Fetch fetch = csrf.fetch(clients.following(), clients.cookies(), applicationBaseUrl, auth, clients.network());
-        if (!fetch.ok()) return fetch.error();
-        variables.updateCsrfToken(fetch.token());
-        return null;
+    private static StepOutcome withError(StepOutcome outcome, String error) {
+        return new StepOutcome(outcome.stepId(), outcome.httpStatus(), outcome.responseTimeMs(), false, error, outcome.timestamp(),
+                outcome.virtualUser(), outcome.iteration(), outcome.requestUrl(), outcome.detail());
+    }
+
+    /** Jeton CSRF a envoyer (recupere au besoin avec le client et les cookies du VU) ; message d'echec, ou null s'il est obtenu. */
+    private static String fetchCsrfToken(CsrfProtection.Attempt csrf, VirtualUserClients clients, String applicationBaseUrl,
+            ResolvedAuth auth, VariableContext variables) {
+        CsrfProtection.Fetch fetch = csrf.obtain(clients.following(), clients.cookies(), applicationBaseUrl, auth, clients.network(), variables);
+        return fetch.ok() ? null : fetch.error();
     }
 
     /** true si la requete portait le jeton de l'application (variable ${authToken} ou en-tete d'authentification ajoute). */
@@ -324,11 +343,11 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
     }
 
     private StepOutcome executeStep(VirtualUserClients clients, StepExecutionSpec step, int stepNumber, String applicationBaseUrl,
-            ResolvedAuth resolvedAuth, CsrfProtection csrf, VariableContext variables, VariableSources sources, int virtualUser, int iteration,
+            ResolvedAuth resolvedAuth, CsrfProtection.Attempt csrf, VariableContext variables, VariableSources sources, int virtualUser, int iteration,
             RequestDetailRecorder recorder, RetryAfterHandler retryAfter) {
         HttpClient client = clients.forStep(step);
         // ${csrfToken} dans les gabarits : jeton recupere avant de construire la requete.
-        if (csrf != null && variables.csrfToken() == null && CsrfProtection.usesVariable(step)) {
+        if (csrf != null && CsrfProtection.usesVariable(step)) {
             String error = fetchCsrfToken(csrf, clients, applicationBaseUrl, resolvedAuth, variables);
             if (error != null) {
                 return new StepOutcome(step.stepId(), null, 0, false, error, Instant.now(), virtualUser, iteration, traceableUrl(step.url()));
@@ -348,9 +367,9 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
             return detailOn ? detail.attach(outcome, built.url(), built.headers(), built.body(), null, null, null, null) : outcome;
         }
         String url = resolvedAuth.applyToUrl(built.url());
-        // Requete concernee par la protection CSRF : jeton de cet utilisateur virtuel (recupere au besoin) dans son en-tete.
+        // Requete concernee par la protection CSRF : jeton (recupere au besoin) dans son en-tete.
         if (csrf != null && csrf.concerns(step, url, applicationBaseUrl, built.headers().keySet())) {
-            String error = variables.csrfToken() == null ? fetchCsrfToken(csrf, clients, applicationBaseUrl, resolvedAuth, variables) : null;
+            String error = fetchCsrfToken(csrf, clients, applicationBaseUrl, resolvedAuth, variables);
             if (error != null) {
                 StepOutcome outcome = new StepOutcome(step.stepId(), null, 0, false, error, Instant.now(), virtualUser, iteration, requestUrl);
                 return detailOn ? detail.attach(outcome, built.url(), built.headers(), built.body(), null, null, null, null) : outcome;

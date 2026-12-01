@@ -37,6 +37,8 @@ public record ExecutionDetailResponse(
         com.loadpilot.backend.enums.LoadMode loadMode,
         StressResultResponse stress,
         /** Serie d'essais de stress de l'execution ; null hors serie. */
-        StressSeriesRefResponse series
+        StressSeriesRefResponse series,
+        /** Protection CSRF : requetes ajoutees par LoadPilot ; null sans protection. */
+        CsrfCountersResponse csrf
 ) {
 }

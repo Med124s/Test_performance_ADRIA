@@ -467,7 +467,7 @@ public class ExecutionServiceImpl implements ExecutionService {
                 requestDetailRepository.countByExecutionIdAndKind(id, "SAMPLE"), reportSnapshots.retention(execution, false, false),
                 toDouble(ThroughputCalculator.compute(executed(execution), execution.activeDurationMs())),
                 toDouble(PerformanceAggregates.errorRate(failed(execution), executed(execution))), base.loadMode(), base.stress(),
-                base.series());
+                base.series(), com.loadpilot.backend.mapper.MapperSupport.executionCsrf(execution));
     }
 
     private static int executed(Execution e) {
@@ -947,7 +947,8 @@ public class ExecutionServiceImpl implements ExecutionService {
                 retention,
                 execution.getLoadMode(),
                 com.loadpilot.backend.mapper.MapperSupport.executionStress(execution),
-                com.loadpilot.backend.mapper.MapperSupport.executionSeries(execution));
+                com.loadpilot.backend.mapper.MapperSupport.executionSeries(execution),
+                com.loadpilot.backend.mapper.MapperSupport.executionCsrf(execution));
     }
 
     /** Seuils copies au lancement et leur resultat ; null pour une execution sans seuils. */

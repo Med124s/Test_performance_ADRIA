@@ -12,7 +12,8 @@ const SOURCES: BackendCsrfTokenSource[] = ['HEADER', 'COOKIE', 'JSON', 'HTML']
 
 const SCOPE_HINTS: Record<BackendCsrfScope, string> = {
   VIRTUAL_USER: 'Chaque utilisateur virtuel récupère son propre jeton, lié à ses cookies, au début de chaque itération.',
-  SHARED: 'Un seul jeton pour tout le test, lié à la session de la Connexion auto partagée par tous les utilisateurs virtuels.',
+  SHARED: 'Un seul jeton pour tout le test, lié à la session de la Connexion auto partagée par tous les utilisateurs virtuels '
+    + '(et non à leurs cookies), récupéré de nouveau après une reconnexion.',
 }
 
 interface Props {
@@ -135,6 +136,8 @@ export default function CsrfFields({ value, onChange, errors, showErrors, authTy
             <div className="aa-hint">
               {SCOPE_HINTS[value.scope]}
               {value.scope === 'SHARED' && authType !== 'LOGIN_TOKEN' && ' Elle exige la Connexion auto comme authentification.'}
+              {value.scope === 'SHARED' && value.tokenSource === 'COOKIE' && ' Elle ne convient pas à un jeton lu dans un cookie.'}
+              {' '}Requête refusée (403) avec le jeton : jeton récupéré de nouveau, requête rejouée une fois.
             </div>
           )}
 

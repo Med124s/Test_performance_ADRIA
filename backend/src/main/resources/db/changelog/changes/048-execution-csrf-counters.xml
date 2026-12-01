@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+        Protection CSRF pendant une execution : requetes ajoutees par LoadPilot, hors resultats.
+
+        execution.csrf_fetches  : requetes de recuperation du jeton envoyees (jeton deja en cookie : aucune).
+        execution.csrf_failures : recuperations sans jeton (HTTP non 2xx, erreur reseau, jeton introuvable).
+        execution.csrf_renewals : jetons renouveles apres un refus 403.
+        NULL : application sans protection CSRF, ou execution passee avant ces colonnes.
+    -->
+    <changeSet id="048-execution-csrf-counters" author="loadpilot">
+        <addColumn tableName="execution">
+            <column name="csrf_fetches" type="BIGINT"/>
+            <column name="csrf_failures" type="BIGINT"/>
+            <column name="csrf_renewals" type="BIGINT"/>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>
