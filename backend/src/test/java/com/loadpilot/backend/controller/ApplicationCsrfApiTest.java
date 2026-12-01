@@ -139,4 +139,36 @@ class ApplicationCsrfApiTest {
         assertThat(result.getResponse().getStatus()).isEqualTo(201);
         assertThat(json(result).get("csrf").get("scope").asText()).isEqualTo("SHARED");
     }
+
+    @Test
+    void connectionTest_alsoFetchesTheToken_andFailsWithoutIt() throws Exception {
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("localhost", 0), 0);
+        server.createContext("/", ex -> {
+            boolean csrf = ex.getRequestURI().getPath().equals("/csrf");
+            if (csrf) ex.getResponseHeaders().add("X-CSRF-Token", "tok-123");
+            ex.sendResponseHeaders(csrf || ex.getRequestURI().getPath().equals("/") ? 200 : 404, -1);
+            ex.close();
+        });
+        server.start();
+        try {
+            Map<String, Object> body = app("csrf-test-" + UUID.randomUUID(), Map.of("enabled", true, "fetchPath", "/csrf", "tokenLocation", "X-CSRF-Token"));
+            body.put("url", "http://localhost:" + server.getAddress().getPort());
+            String id = json(perform(post("/api/applications"), body)).get("id").asText();
+
+            JsonNode ok = json(perform(post("/api/applications/" + id + "/test"), null));
+            assertThat(ok.get("status").asText()).isEqualTo("CONNECTED");
+            assertThat(ok.get("message").asText()).isEqualTo("Application joignable (HTTP 200). Jeton CSRF obtenu (GET /csrf).");
+
+            body.put("csrf", Map.of("enabled", true, "fetchPath", "/introuvable", "tokenLocation", "X-CSRF-Token"));
+            perform(put("/api/applications/" + id), body);
+            JsonNode ko = json(perform(post("/api/applications/" + id + "/test"), null));
+            assertThat(ko.get("status").asText()).isEqualTo("FAILED");
+            assertThat(ko.get("message").asText())
+                    .isEqualTo("Application joignable (HTTP 200). Jeton CSRF : GET /introuvable a répondu HTTP 404 (attendu 2xx).");
+            assertThat(auditLogRepository.findAll().stream().filter(l -> id.equals(l.getTargetId())).map(l -> l.getDescription()))
+                    .contains("Test de connexion : jeton CSRF non obtenu");
+        } finally {
+            server.stop(0);
+        }
+    }
 }

@@ -111,6 +111,8 @@ public final class ReportPdfWriter {
                         + PdfText.dateTime(r.retention().requestDetailsPurgedAt() != null ? r.retention().requestDetailsPurgedAt()
                         : r.retention().resultsPurgedAt(), data.zone()) + ". Le résumé enregistré à la fin du test est conservé."));
             }
+            String csrf = csrfNote(r.csrf(), r.stress() != null);
+            if (csrf != null) doc.add(note(csrf));
             timeline(doc, writer, data.timeline(), stressMarkers(r.stress()));
             stepEvolution(doc, data.timeline());
             steps(doc, r.steps());
@@ -460,6 +462,22 @@ public final class ReportPdfWriter {
         p.setSpacingAfter(6);
         p.setKeepTogether(true);
         doc.add(p);
+    }
+
+    /** Protection CSRF : requetes ajoutees par LoadPilot (meme texte que la page du rapport) ; null sans protection ou sans requete. */
+    static String csrfNote(com.loadpilot.backend.dto.response.CsrfCountersResponse csrf, boolean stress) {
+        if (csrf == null || (csrf.fetches() == 0 && csrf.failures() == 0 && csrf.renewals() == 0)) return null;
+        StringBuilder text = new StringBuilder("Protection CSRF : ").append(csrf.fetches() > 0
+                ? PdfText.integer(csrf.fetches()) + (csrf.fetches() > 1 ? " requêtes de récupération du jeton" : " requête de récupération du jeton")
+                : "aucune requête de récupération du jeton");
+        if (csrf.failures() > 0) text.append(", dont ").append(PdfText.integer(csrf.failures())).append(" sans jeton");
+        if (csrf.renewals() > 0) {
+            text.append(" ; ").append(PdfText.integer(csrf.renewals()))
+                    .append(csrf.renewals() > 1 ? " jetons renouvelés" : " jeton renouvelé").append(" après un refus 403");
+        }
+        text.append(". Ces requêtes ne comptent pas dans les résultats.");
+        if (stress && csrf.fetches() > 0) text.append(" Pendant la montée, elles se sont ajoutées au débit offert à la cible.");
+        return text.toString();
     }
 
     private Paragraph note(String text) {

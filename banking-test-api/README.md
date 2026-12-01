@@ -62,6 +62,33 @@ Remove-Item Env:CAPACITY_RPS; Remove-Item Env:ERROR_RATE; npm start
 
 Avec 50 req/s et un scénario d'une étape en lecture, LoadPilot a détecté la rupture vers 63 req/s offertes, environ 2 minutes après le lancement (guide : `docs/demo/GUIDE_DEMO_STRESS.md`).
 
+### Protection CSRF simulée (démo de la protection CSRF de LoadPilot)
+
+Désactivée par défaut : les scénarios existants ne changent pas. Activée, `GET /api/csrf` donne le jeton (en-tête `X-CSRF-Token` et JSON `{"token": …}`), et les écritures `/api/*` (POST, PUT, PATCH, DELETE) l'exigent, sinon `403` avec la raison. La connexion (`/api/auth/login`) et les remises à zéro ne sont pas concernées ; un appelant non authentifié reçoit d'abord le `401` de la route.
+
+| Variable | Rôle | Défaut |
+|---|---|---|
+| `CSRF_MODE` | `session` : jeton lié au cookie `CSRF_SESSION` (portée « par utilisateur virtuel ») ; `login` : jeton lié à la connexion, `GET /api/csrf` authentifié (portée « partagée » possible) ; `double-submit` : cookie `XSRF-TOKEN` à recopier dans l'en-tête `X-XSRF-TOKEN` | `off` |
+| `CSRF_MAX_USES` | Modes `session` et `login` : écritures acceptées par jeton, puis `403` jusqu'au prochain `GET /api/csrf` (montre le renouvellement après un 403) | non défini = illimité |
+
+Le mode appliqué est affiché au démarrage. Réglages côté LoadPilot (application, onglet Authentification, « Protection CSRF ») :
+
+| `CSRF_MODE` | Endpoint | Jeton lu dans | En-tête d'envoi | Portée |
+|---|---|---|---|---|
+| `session` | `/api/csrf` | En-tête `X-CSRF-Token` (ou JSON `$.token`) | `X-CSRF-Token` | Par utilisateur virtuel |
+| `login` | `/api/csrf` | En-tête `X-CSRF-Token` (ou JSON `$.token`) | `X-CSRF-Token` | Partagée (avec la Connexion auto) ou par utilisateur virtuel |
+| `double-submit` | `/api/csrf` | Cookie `XSRF-TOKEN` | `X-XSRF-TOKEN` | Par utilisateur virtuel |
+
+```powershell
+# Jeton par session, renouvelé toutes les 3 écritures, sans erreur aléatoire
+$env:CSRF_MODE = 'session'; $env:CSRF_MAX_USES = '3'; $env:ERROR_RATE = '0'; npm start
+
+# Revenir au comportement par défaut
+Remove-Item Env:CSRF_MODE; Remove-Item Env:CSRF_MAX_USES; Remove-Item Env:ERROR_RATE; npm start
+```
+
+Vérifié avec le moteur de LoadPilot (3 utilisateurs virtuels, 2 itérations) : en `session` avec `CSRF_MAX_USES=3` et 4 écritures par itération, 12 récupérations du jeton et 6 renouvellements après un 403, aucune erreur ; en `login` avec la portée partagée, une seule récupération pour tout le test ; sans protection côté LoadPilot, chaque écriture est refusée en 403.
+
 ## Routes
 
 | Méthode | Route | Authentification |
@@ -69,6 +96,7 @@ Avec 50 req/s et un scénario d'une étape en lecture, LoadPilot a détecté la 
 | GET | `/`, `/health` | Non |
 | GET | `/metrics` | Non : métriques Prometheus du processus Node (CPU, mémoire), lues par le monitoring de LoadPilot |
 | POST | `/api/auth/login` | Non (renvoie un jeton) |
+| GET | `/api/csrf` | Selon `CSRF_MODE` : jeton CSRF (404 si désactivée, authentification exigée en mode `login`) |
 | GET | `/api/auth/verify` | Oui : renvoie `{"authenticated":true,"method":"bearer\|api_key\|basic"}`, ou 401. Sans latence ni erreur aléatoire |
 | GET | `/api/account/balance`, `/api/agent/history` | Oui |
 | POST | `/api/transfers/national`, `/api/transfers/international` | Oui |

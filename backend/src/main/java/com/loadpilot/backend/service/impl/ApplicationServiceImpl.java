@@ -59,6 +59,7 @@ public class ApplicationServiceImpl implements ApplicationService {
     private final com.loadpilot.backend.service.monitoring.ResourceMonitor resourceMonitor;
     private final com.loadpilot.backend.service.http.NetworkSupport networkSupport;
     private final com.loadpilot.backend.service.auth.ApplicationCsrfSupport csrfSupport;
+    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
     @Value("${app.availability.timeout-seconds:5}")
     private long timeoutSeconds;
@@ -221,6 +222,7 @@ public class ApplicationServiceImpl implements ApplicationService {
                 case BEARER_TOKEN, API_KEY, BASIC -> verifyCredentials(application, spec, timeout);
                 case NONE -> checkPublicUrl(application, timeout);
             };
+            if (outcome.status() == ApplicationStatus.CONNECTED && spec.csrf() != null) outcome = checkCsrf(application, spec, outcome);
             return finishTest(application, outcome);
         } catch (RuntimeException e) {
             auditLogService.record(AuditEvent.of(AuditAction.TEST, AuditModule.APPLICATION)
@@ -337,6 +339,24 @@ public class ApplicationServiceImpl implements ApplicationService {
                 "L'endpoint de vérification a répondu avec une erreur (HTTP " + code + ").", authenticated);
     }
 
+    /**
+     * Protection CSRF : jeton recupere comme par un utilisateur virtuel, avec l'authentification de l'application
+     * (Connexion auto : nouvelle connexion) ; sans jeton, le test echoue.
+     */
+    private CheckOutcome checkCsrf(Application application, ApplicationAuthSpec spec, CheckOutcome outcome) {
+        String error;
+        try {
+            ResolvedAuth auth = authSupport.resolve(application, timeoutSeconds);
+            error = com.loadpilot.backend.service.execution.CsrfProtection.check(spec, auth, application.getUrl(),
+                    com.loadpilot.backend.service.http.NetworkProfile.of(application), objectMapper, timeoutSeconds);
+        } catch (ApplicationAuthenticationException e) {
+            error = "Jeton CSRF : connexion à l'application impossible avant de le récupérer, " + e.getMessage();
+        }
+        if (error != null) return new CheckOutcome(ApplicationStatus.FAILED, outcome.message() + " " + error + ".", outcome.result());
+        return new CheckOutcome(outcome.status(), outcome.message() + " Jeton CSRF obtenu (GET " + spec.csrf().fetchPath() + ").",
+                outcome.result());
+    }
+
     /** Enregistre le resultat du test (statut, message, date), l'audit et construit la reponse. */
     private ApplicationTestResponse finishTest(Application application, CheckOutcome outcome) {
         String message = outcome.message();
@@ -348,7 +368,7 @@ public class ApplicationServiceImpl implements ApplicationService {
                 .target(AuditTargetType.APPLICATION, application.getId(), application.getName())
                 .description("Test de connexion : " + switch (outcome.status()) {
                     case CONNECTED -> "application joignable";
-                    case FAILED -> "authentification refusée";
+                    case FAILED -> message.contains("Jeton CSRF") ? "jeton CSRF non obtenu" : "authentification refusée";
                     case ERROR -> message.startsWith("Proxy injoignable") ? "proxy injoignable" : "application injoignable";
                 }));
         return new ApplicationTestResponse(outcome.status(), outcome.result().httpStatus(),

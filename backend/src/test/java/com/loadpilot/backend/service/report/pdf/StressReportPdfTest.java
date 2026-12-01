@@ -40,6 +40,18 @@ class StressReportPdfTest {
         assertThat(text).contains("Zone verte : mesure de référence");
         // Pas de tableau de seuils : sans objet en mode stress.
         assertThat(text).doesNotContain("Seuil de réussite");
+        // Protection CSRF : requetes de recuperation du jeton ajoutees au debit offert.
+        assertThat(text).contains("Protection CSRF : 1 200 requêtes de récupération du jeton. Ces requêtes ne comptent pas dans les résultats. "
+                + "Pendant la montée, elles se sont ajoutées au débit offert à la cible.");
+    }
+
+    @Test
+    void csrfNote_sameTextAsTheReportPage() {
+        assertThat(ReportPdfWriter.csrfNote(null, false)).isNull();
+        assertThat(ReportPdfWriter.csrfNote(new com.loadpilot.backend.dto.response.CsrfCountersResponse(0, 0, 0), true)).isNull();
+        assertThat(ReportPdfWriter.csrfNote(new com.loadpilot.backend.dto.response.CsrfCountersResponse(1, 1, 1), false))
+                .isEqualTo("Protection CSRF : 1 requête de récupération du jeton, dont 1 sans jeton ; 1 jeton renouvelé après un refus 403. "
+                        + "Ces requêtes ne comptent pas dans les résultats.");
     }
 
     @Test
@@ -60,7 +72,8 @@ class StressReportPdfTest {
     void manualReport_isUnchanged() throws Exception {
         String text = text(new ReportPdfWriter().write(ReportPdfSamples.data(com.loadpilot.backend.enums.ExecutionStatus.THRESHOLDS_EXCEEDED, true)));
 
-        assertThat(text).contains("Ramp-up").contains("Seuil de réussite").doesNotContain("Point de rupture").doesNotContain("Mesure de référence");
+        assertThat(text).contains("Ramp-up").contains("Seuil de réussite").doesNotContain("Point de rupture").doesNotContain("Mesure de référence")
+                .doesNotContain("Protection CSRF");
     }
 
     @Test

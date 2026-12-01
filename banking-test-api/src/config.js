@@ -57,6 +57,35 @@ export function overloadOutcome(arrivals, capacityRps) {
   return { extraMs: Math.round((load - 1) * 10 * OVERLOAD_STEP_MS), unavailable: false }
 }
 
+// Protection CSRF simulée — démonstration de la protection CSRF d'une application dans LoadPilot.
+// Désactivée par défaut : les scénarios existants ne changent pas.
+//
+//   CSRF_MODE       off (défaut) | session | login | double-submit
+//                     session        jeton lié au cookie CSRF_SESSION (portée « par utilisateur virtuel ») ;
+//                     login          jeton lié à la connexion (en-tête Authorization ou X-API-Key) : portée « partagée » possible ;
+//                     double-submit  cookie XSRF-TOKEN à recopier dans l'en-tête X-XSRF-TOKEN.
+//   CSRF_MAX_USES   écritures acceptées par jeton avant qu'il soit refusé (403) ; 0 ou non défini = illimité.
+//                   Modes session et login : montre le renouvellement du jeton après un 403.
+export const CSRF_MODES = ['off', 'session', 'login', 'double-submit']
+
+export function buildCsrfConfig(env = process.env) {
+  const rawMode = String(env.CSRF_MODE ?? '').trim().toLowerCase()
+  let mode = rawMode === '' ? 'off' : rawMode
+  if (!CSRF_MODES.includes(mode)) {
+    console.warn(`[config] CSRF_MODE="${env.CSRF_MODE}" ignoré : attendu ${CSRF_MODES.join(', ')}.`)
+    mode = 'off'
+  }
+  const rawUses = String(env.CSRF_MAX_USES ?? '').trim()
+  let maxUses = rawUses === '' ? 0 : Number(rawUses)
+  if (!Number.isInteger(maxUses) || maxUses < 0) {
+    console.warn(`[config] CSRF_MAX_USES="${env.CSRF_MAX_USES}" ignoré : attendu un entier positif (0 = illimité).`)
+    maxUses = 0
+  }
+  return { mode, maxUses }
+}
+
+export const csrfConfig = buildCsrfConfig()
+
 // Probabilités appliquées SEULEMENT après validation + auth réussies, sur
 // les endpoints d'écriture (transferts, facture, versement).
 //

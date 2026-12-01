@@ -10,7 +10,7 @@ import cors from 'cors'
 import promClient from 'prom-client'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { db, nextId, resetDatabase, resetTestData } from './db.js'
-import { latencyConfig, rollSimulatedOutcome, errorSimulationConfig, capacityConfig, overloadOutcome } from './config.js'
+import { latencyConfig, rollSimulatedOutcome, errorSimulationConfig, capacityConfig, overloadOutcome, csrfConfig } from './config.js'
 
 const app = express()
 
@@ -158,6 +158,73 @@ function applyTransfer(source, destination, amount) {
   if (findAccount(destination)) addToBalance(destination, amount)
   return null
 }
+
+// ============================================================
+// Protection CSRF simulée (CSRF_MODE, voir config.js) — désactivée par défaut.
+//   GET /api/csrf : donne le jeton (en-tête X-CSRF-Token et JSON {"token"} ; cookie XSRF-TOKEN en double-submit).
+//   Écritures /api/* (POST, PUT, PATCH, DELETE), sauf connexion et remises à zéro : jeton exigé, sinon 403.
+// Un appelant non authentifié passe : la route répond 401 d'abord (reconnexion avant le jeton CSRF).
+// Jetons en mémoire, expiration 10 min, nombre plafonné (aucune croissance sous charge).
+// ============================================================
+const CSRF_TTL_MS = 10 * 60 * 1000
+const CSRF_EXEMPT = new Set(['/api/auth/login', '/api/reset', '/api/admin/reset'])
+const CSRF_WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+const csrfSessions = new Map() // cookie CSRF_SESSION (mode session) ou identifiants (mode login) -> { token, uses, expiresAt }
+
+/** Clé du jeton de l'appelant : son cookie de session, ou ses identifiants (jamais journalisés). */
+function csrfKey(req) {
+  if (csrfConfig.mode === 'session') return readCookie(req, 'CSRF_SESSION')
+  const credential = req.headers['authorization'] || req.headers['x-api-key']
+  return credential ? `auth:${createHash('sha256').update(String(credential)).digest('hex')}` : null
+}
+
+app.get('/api/csrf', (req, res) => {
+  if (csrfConfig.mode === 'off') {
+    return res.status(404).json({ success: false, error: 'Protection CSRF désactivée : démarrer le serveur avec CSRF_MODE.' })
+  }
+  if (csrfConfig.mode === 'double-submit') {
+    const token = randomBytes(16).toString('hex')
+    res.cookie('XSRF-TOKEN', token, { path: '/', sameSite: 'lax', maxAge: CSRF_TTL_MS })
+    return res.status(200).json({ success: true, token })
+  }
+  let key = csrfKey(req)
+  if (csrfConfig.mode === 'login' && (!key || !authenticate(req))) {
+    return res.status(401).json({ success: false, error: `Jeton CSRF lié à la connexion : ${AUTH_REQUIRED_ERROR}` })
+  }
+  const existing = key && csrfSessions.get(key)
+  let entry = existing && existing.expiresAt > Date.now() && (!csrfConfig.maxUses || existing.uses < csrfConfig.maxUses) ? existing : null
+  if (!entry) {
+    if (csrfConfig.mode === 'session' && !existing) {
+      key = randomBytes(16).toString('hex')
+      res.cookie('CSRF_SESSION', key, { path: '/', httpOnly: true, sameSite: 'lax', maxAge: CSRF_TTL_MS })
+    }
+    entry = { token: randomBytes(16).toString('hex'), uses: 0, expiresAt: Date.now() + CSRF_TTL_MS }
+    demoRemember(csrfSessions, key, entry)
+  }
+  res.set('X-CSRF-Token', entry.token)
+  res.status(200).json({ success: true, token: entry.token })
+})
+
+app.use((req, res, next) => {
+  if (csrfConfig.mode === 'off' || !CSRF_WRITES.has(req.method) || !req.path.startsWith('/api/') || CSRF_EXEMPT.has(req.path)) return next()
+  if (!authenticate(req)) return next()
+  if (csrfConfig.mode === 'double-submit') {
+    const cookie = readCookie(req, 'XSRF-TOKEN')
+    if (cookie && cookie === req.headers['x-xsrf-token']) return next()
+    return res.status(403).json({ success: false, error: 'Jeton CSRF absent ou invalide : en-tête X-XSRF-TOKEN égal au cookie XSRF-TOKEN attendu.' })
+  }
+  const key = csrfKey(req)
+  const entry = key && csrfSessions.get(key)
+  const received = req.headers['x-csrf-token']
+  if (!entry || entry.expiresAt <= Date.now() || !received || received !== entry.token) {
+    return res.status(403).json({ success: false, error: 'Jeton CSRF absent ou invalide : en-tête X-CSRF-Token attendu (GET /api/csrf).' })
+  }
+  if (csrfConfig.maxUses && entry.uses >= csrfConfig.maxUses) {
+    return res.status(403).json({ success: false, error: `Jeton CSRF expiré après ${csrfConfig.maxUses} utilisation(s) : en demander un nouveau (GET /api/csrf).` })
+  }
+  entry.uses += 1
+  next()
+})
 
 // ============================================================
 // GET /health
@@ -730,10 +797,11 @@ app.post('/api/admin/reset', (req, res) => {
   const started = Date.now()
   const { tablesCleared, tablesRestored, deletedRows } = resetTestData()
   // Sessions en mémoire : jetons de connexion (sauf le jeton fixe) et sessions /demo.
-  const sessionsCleared = tokens.size - 1 + demoSessions.size + demoFormTokens.size
+  const sessionsCleared = tokens.size - 1 + demoSessions.size + demoFormTokens.size + csrfSessions.size
   for (const token of tokens.keys()) if (token !== STATIC_TOKEN) tokens.delete(token)
   demoSessions.clear()
   demoFormTokens.clear()
+  csrfSessions.clear()
   res.status(200).json({
     status: 'reset_ok',
     tables_cleared: tablesCleared,
@@ -760,6 +828,10 @@ app.listen(PORT, () => {
   console.log(capacityConfig.capacityRps
     ? `Capacité simulée : ${capacityConfig.capacityRps} req/s, puis ralentissement et 503 au-delà du double (CAPACITY_RPS)`
     : 'Capacité simulée : désactivée (CAPACITY_RPS non défini)')
+  console.log(csrfConfig.mode === 'off'
+    ? 'Protection CSRF : désactivée (CSRF_MODE non défini)'
+    : `Protection CSRF : mode ${csrfConfig.mode}, jeton par GET /api/csrf`
+      + (csrfConfig.maxUses ? `, refusé après ${csrfConfig.maxUses} écriture(s) (CSRF_MAX_USES)` : ''))
   const resetState = IS_PRODUCTION ? 'interdite (NODE_ENV=production)'
     : ADMIN_RESET_KEY ? 'activée (en-tête X-Admin-Key)' : 'désactivée (ADMIN_RESET_KEY non définie)'
   console.log(`Remise à zéro POST /api/admin/reset : ${resetState}`)

@@ -63,6 +63,14 @@ cd perftest-frontend; npm test; npm run build   # tests et build frontend
   - 1 (test seul), 3 ou 5 essais au lancement ; pause de 30 s entre deux essais, serveur réservé pendant la pause (`RunningExecutionRegistry.unregisterKeepingReservation`) ;
   - un essai non concluant interrompt la série ; scénario non modifiable pendant la série ; redémarrage du serveur → série interrompue ;
   - consolidé (`StressSeriesSummary`, essais concluants seulement) : « confirmé » si au moins 2 essais, tous en rupture, écart (max − min) / moyenne ≤ 20 % ; même calcul dans la comparaison de tests de stress d'un même scénario.
+- **Protection CSRF d'une application** (`ApplicationCsrfSupport`, `CsrfProtection`) :
+  - endpoint fixe (GET, sans variable) ; jeton lu dans un en-tête, un cookie, le JSON ou le HTML, envoyé dans un en-tête ;
+  - écritures par défaut, ou toutes les requêtes ; seulement vers l'origine de l'application ;
+  - portée par utilisateur virtuel (défaut) ou partagée (Connexion auto seulement, pas avec la source Cookie) ;
+  - 403 avec le jeton → jeton renouvelé, un seul nouvel essai ; 401 traité avant ;
+  - requêtes de récupération hors résultats, comptées sur l'exécution (`csrf_fetches`, `csrf_failures`, `csrf_renewals`) et signalées, y compris en mode stress ;
+  - reportés : jeton dans un champ de formulaire, connexion protégée par CSRF ;
+  - démo : banking-test-api avec `CSRF_MODE=session|login|double-submit` (`CSRF_MAX_USES` pour forcer des 403).
 - **Journal d'audit** : 365 jours ; événements Keycloak : 365 jours.
 - **Migration de Keycloak vers PostgreSQL** :
   - validée mais pas encore faite : Keycloak tourne en `start-dev` avec H2 dans son conteneur ;

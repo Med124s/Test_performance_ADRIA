@@ -95,6 +95,23 @@ public final class CsrfProtection {
         return spec;
     }
 
+    /**
+     * Test de connexion de l'application : jeton recupere comme par un nouvel utilisateur virtuel (client et cookies
+     * neufs, authentification "auth") ; message d'echec, ou null s'il est obtenu.
+     */
+    public static String check(ApplicationAuthSpec spec, ResolvedAuth auth, String applicationBaseUrl, NetworkProfile network,
+            ObjectMapper objectMapper, long timeoutSeconds) {
+        CsrfProtection csrf = of(spec, objectMapper, ProxyAuthorization.current(), timeoutSeconds);
+        if (csrf == null) return null;
+        VirtualUserClients clients = new VirtualUserClients(new VirtualUserCookieJar(), network, timeoutSeconds);
+        try {
+            Fetch fetch = csrf.fetch(clients.following(), clients.cookies(), applicationBaseUrl, auth, network);
+            return fetch.ok() ? null : fetch.error();
+        } finally {
+            clients.shutdownNow();
+        }
+    }
+
     /** Compteurs de l'execution (jeton deja en cookie : aucune requete de recuperation). */
     Counters counters() {
         return new Counters(fetches.get(), failures.get(), renewals.get());
