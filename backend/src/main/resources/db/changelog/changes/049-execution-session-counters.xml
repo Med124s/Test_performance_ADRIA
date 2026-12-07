@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+        Mode Session (application.auth_type = SESSION_LOGIN) : connexions des utilisateurs virtuels, hors resultats.
+
+        execution.session_logins         : requetes de connexion envoyees (connexion d'essai comprise).
+        execution.session_login_failures : connexions echouees (refus, redirection vers la page de connexion, cookie
+                                           de session absent, endpoint injoignable, variable introuvable).
+        execution.session_renewals       : reconnexions reussies apres une expiration (401, ou redirection vers la page
+                                           de connexion).
+        NULL : application hors mode Session, ou execution passee avant ces colonnes.
+    -->
+    <changeSet id="049-execution-session-counters" author="loadpilot">
+        <addColumn tableName="execution">
+            <column name="session_logins" type="BIGINT"/>
+            <column name="session_login_failures" type="BIGINT"/>
+            <column name="session_renewals" type="BIGINT"/>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

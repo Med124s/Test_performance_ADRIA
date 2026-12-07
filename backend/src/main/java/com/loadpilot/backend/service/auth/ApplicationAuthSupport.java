@@ -130,6 +130,8 @@ public class ApplicationAuthSupport {
                 yield new ApplicationAuthConfig(null, null, null, null, null, null, loginPath, loginBody, tokenJsonPath, headerName, prefix,
                         null, tokenSource);
             }
+            // Mode Session : execution prete, enregistrement et interface au lot 2.
+            case SESSION_LOGIN -> throw new LoadConfigurationException("Le mode Session n'est pas encore disponible.");
             case NONE -> throw new IllegalStateException("NONE traite plus haut.");
         };
         if (type == ApplicationAuthType.BEARER_TOKEN || type == ApplicationAuthType.API_KEY
@@ -185,11 +187,11 @@ public class ApplicationAuthSupport {
             case API_KEY -> c.apiKeyLocation() == ApiKeyLocation.QUERY ? null : c.apiKeyName();
             case LOGIN_TOKEN -> c.tokenHeaderName() == null || c.tokenHeaderName().isBlank()
                     ? ApplicationAuthConfig.DEFAULT_TOKEN_HEADER : c.tokenHeaderName();
-            case NONE -> null;
+            case SESSION_LOGIN, NONE -> null;
         };
     }
 
-    /** Resout l'authentification (connexion comprise pour LOGIN_TOKEN). */
+    /** Resout l'authentification (connexion comprise pour LOGIN_TOKEN ; mode Session : aucune, chaque VU se connecte). */
     public ResolvedAuth resolve(Application application, long timeoutSeconds) {
         return authenticator.authenticate(toSpec(application), application.getUrl(), timeoutSeconds,
                 com.loadpilot.backend.service.http.NetworkProfile.of(application));

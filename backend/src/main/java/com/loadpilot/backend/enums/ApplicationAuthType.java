@@ -6,5 +6,7 @@ public enum ApplicationAuthType {
     BEARER_TOKEN,
     API_KEY,
     BASIC,
-    LOGIN_TOKEN
+    LOGIN_TOKEN,
+    /** Session en cookies : chaque utilisateur virtuel se connecte avec son propre pot de cookies (voir SessionLogin). */
+    SESSION_LOGIN
 }

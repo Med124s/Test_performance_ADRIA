@@ -255,6 +255,16 @@ public class Execution {
     @Column(name = "csrf_renewals")
     private Long csrfRenewals;
 
+    /** Mode Session : requetes de connexion, connexions echouees, reconnexions apres une expiration ; null dans les autres modes. */
+    @Column(name = "session_logins")
+    private Long sessionLogins;
+
+    @Column(name = "session_login_failures")
+    private Long sessionLoginFailures;
+
+    @Column(name = "session_renewals")
+    private Long sessionRenewals;
+
     @Builder.Default
     @OneToMany(mappedBy = "execution", fetch = FetchType.LAZY, cascade = CascadeType.ALL, orphanRemoval = true)
     private List<ExecutionStepResult> results = new ArrayList<>();

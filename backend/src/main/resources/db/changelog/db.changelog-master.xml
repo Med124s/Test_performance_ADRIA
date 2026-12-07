@@ -235,4 +235,7 @@
     <!-- Compteurs de la protection CSRF d'une execution - voir changes/048-execution-csrf-counters.xml. -->
     <include file="db/changelog/changes/048-execution-csrf-counters.xml"/>
 
+    <!-- Compteurs de connexion du mode Session d'une execution - voir changes/049-execution-session-counters.xml. -->
+    <include file="db/changelog/changes/049-execution-session-counters.xml"/>
+
 </databaseChangeLog>

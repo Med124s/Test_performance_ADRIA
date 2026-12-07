@@ -40,6 +40,8 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
     private final ApplicationAuthenticator authenticator;
     /** Identifiant du proxy d'entreprise. */
     private final com.loadpilot.backend.service.http.ProxyAuthorization proxyAuthorization;
+    /** Mode Session : pause entre deux connexions d'un VU apres un echec (reduite dans les tests). */
+    long sessionRetryCooldownNanos = SessionLogin.RETRY_COOLDOWN_NANOS;
 
     @org.springframework.beans.factory.annotation.Autowired
     public HttpClientExecutionEngine(
@@ -129,6 +131,19 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
             secrets.addAll(StepTestRunner.resolvedSecrets(resolvedAuth));
             recorder.baseSecrets(secrets);
         }
+        // Mode Session : connexion propre a chaque utilisateur virtuel ; connexion d'essai (variables du premier) avant de
+        // les demarrer, pour ne rien lancer avec des identifiants refuses.
+        SessionLogin session = SessionLogin.of(auth, applicationBaseUrl, network, objectMapper, proxyAuthorization, timeoutSeconds,
+                sessionRetryCooldownNanos);
+        if (session != null) {
+            VariableContext first = new VariableContext(sources.scenarioVariables(), null);
+            first.startIteration(sources.firstRow());
+            SessionLogin.Attempt probe = session.probe(first::get);
+            if (!probe.ok()) {
+                return new ScenarioExecutionOutcome(List.of(), ExecutionStatus.FAILED, "Authentification : " + probe.error(),
+                        ResultSummary.of(List.of()), null, session.counters());
+            }
+        }
 
         // Mode stress : montee automatique, reglages de charge du scenario ignores ; null = mode manuel.
         StressRamp.Limits stress = loadSpec.stress();
@@ -162,7 +177,7 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
         VirtualUserLoop.Shared shared = new VirtualUserLoop.Shared(steps, loadSpec, handle, deadline, pacingGate, sources, network,
                 timeoutSeconds, this::newCookieJar,
                 (clients, step, stepNumber, variables, virtualUser, iteration, retryAfter) -> executeStepWithRenewal(clients, step,
-                        stepNumber, applicationBaseUrl, sharedAuth, csrf, variables, sources, virtualUser, iteration, handle.detailRecorder(),
+                        stepNumber, applicationBaseUrl, sharedAuth, session, csrf, variables, sources, virtualUser, iteration, handle,
                         retryAfter));
         // Demarre l'utilisateur virtuel "virtualUser" apres "startDelayMs".
         java.util.function.BiConsumer<Integer, Long> startVirtualUser = (virtualUser, startDelayMs) -> {
@@ -227,6 +242,11 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
             log.info("Protection CSRF : {} requete(s) de recuperation du jeton, {} sans jeton, {} renouvellement(s) apres un 403.",
                     csrfCounters.fetches(), csrfCounters.failures(), csrfCounters.renewals());
         }
+        SessionLogin.Counters sessionCounters = session != null ? session.counters() : null;
+        if (sessionCounters != null) {
+            log.info("Mode Session : {} requete(s) de connexion, {} echouee(s), {} reconnexion(s) apres une expiration.",
+                    sessionCounters.logins(), sessionCounters.failures(), sessionCounters.renewals());
+        }
         ResultSummary summary = stream != null ? stream.summary() : ResultSummary.of(allOutcomes);
         boolean anyFailure = summary.failures() > 0;
         ExecutionStatus status = (summary.total() > 0 && !anyFailure) ? ExecutionStatus.SUCCESS : ExecutionStatus.FAILED;
@@ -234,7 +254,7 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
                 ? (summary.firstFailureError() != null ? summary.firstFailureError() : "Echec inconnu")
                 : (summary.total() == 0 ? "Aucune requete n'a ete executee." : null);
 
-        return new ScenarioExecutionOutcome(allOutcomes, status, errorMessage, summary, csrfCounters);
+        return new ScenarioExecutionOutcome(allOutcomes, status, errorMessage, summary, csrfCounters, sessionCounters);
     }
 
     /**
@@ -266,6 +286,9 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
         handle.requestStop();
     }
 
+    /** Etape ramenee a la page de connexion en mode Session. */
+    static final String SESSION_EXPIRED_MESSAGE = "Session expirée : redirection vers la page de connexion";
+
     /** Attente maximale de l'arret reel des VU apres une annulation (secondes). */
     static final long STOP_WAIT_SECONDS = 5;
 
@@ -284,15 +307,26 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
 
     /**
      * Envoie l'etape, avec au plus un nouvel essai par cause : en "Connexion automatique", un 401 obtenu avec le jeton de
-     * l'application le fait renouveler ; puis un 403 obtenu avec un jeton CSRF le fait renouveler.
+     * l'application le fait renouveler ; en mode Session, une session expiree (401, ou redirection vers la page de
+     * connexion) fait reconnecter l'utilisateur virtuel ; puis un 403 obtenu avec un jeton CSRF le fait renouveler.
      */
     private StepOutcome executeStepWithRenewal(VirtualUserClients client, StepExecutionSpec step, int stepNumber, String applicationBaseUrl,
-            RenewableApplicationAuth sharedAuth, CsrfProtection csrf, VariableContext variables, VariableSources sources, int virtualUser,
-            int iteration, RequestDetailRecorder recorder, RetryAfterHandler retryAfter) {
+            RenewableApplicationAuth sharedAuth, SessionLogin session, CsrfProtection csrf, VariableContext variables, VariableSources sources,
+            int virtualUser, int iteration, RunningExecutionHandle handle, RetryAfterHandler retryAfter) {
+        RequestDetailRecorder recorder = handle.detailRecorder();
+        // Mode Session : connexion de l'utilisateur virtuel avant sa premiere requete (apres un echec, une fois la pause finie).
+        VirtualUserLogin login = session != null ? client.login(session) : null;
+        if (login != null) {
+            String error = login.ensure(iteration, variables::get, handle::sleepActive);
+            if (error != null) {
+                return new StepOutcome(step.stepId(), null, 0, false, error, Instant.now(), virtualUser, iteration, traceableUrl(step.url()));
+            }
+            login.takeExpired();
+        }
         RenewableApplicationAuth.Current used = sharedAuth.current();
         variables.updateAuthToken(used.resolved().token());
         CsrfProtection.Attempt attempt = csrf != null ? csrf.attempt(used.generation()) : null;
-        StepOutcome outcome = executeStep(client, step, stepNumber, applicationBaseUrl, used.resolved(), attempt, variables, sources,
+        StepOutcome outcome = executeStep(client, step, stepNumber, applicationBaseUrl, used.resolved(), attempt, login, variables, sources,
                 virtualUser, iteration, recorder, retryAfter);
         if (sharedAuth.renewable() && !outcome.success() && Integer.valueOf(401).equals(outcome.httpStatus())
                 && usesApplicationToken(step, used.resolved()) && !Thread.currentThread().isInterrupted()) {
@@ -303,20 +337,36 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
             // Jeton CSRF obtenu avec l'ancienne connexion : recupere de nouveau.
             if (csrf != null) csrf.afterLogin(variables);
             attempt = csrf != null ? csrf.attempt(used.generation()) : null;
-            outcome = executeStep(client, step, stepNumber, applicationBaseUrl, fresh.resolved(), attempt, variables, sources, virtualUser,
-                    iteration, recorder, retryAfter);
+            outcome = executeStep(client, step, stepNumber, applicationBaseUrl, fresh.resolved(), attempt, login, variables, sources,
+                    virtualUser, iteration, recorder, retryAfter);
+        }
+        if (login != null && sessionExpired(login, outcome, applicationBaseUrl) && !Thread.currentThread().isInterrupted()) {
+            String error = login.renew(iteration, variables::get);
+            if (error != null) return withError(outcome, outcome.error() + " ; " + error);
+            // Jeton CSRF lie a l'ancienne session : recupere de nouveau.
+            if (csrf != null) csrf.afterLogin(variables);
+            attempt = csrf != null ? csrf.attempt(used.generation()) : null;
+            outcome = executeStep(client, step, stepNumber, applicationBaseUrl, used.resolved(), attempt, login, variables, sources,
+                    virtualUser, iteration, recorder, retryAfter);
         }
         if (attempt != null && attempt.sent() != null && !outcome.success() && Integer.valueOf(403).equals(outcome.httpStatus())
                 && !Thread.currentThread().isInterrupted()) {
             csrf.renewAfter(attempt.sent(), variables);
             attempt = csrf.attempt(used.generation());
-            outcome = executeStep(client, step, stepNumber, applicationBaseUrl, used.resolved(), attempt, variables, sources, virtualUser,
-                    iteration, recorder, retryAfter);
+            outcome = executeStep(client, step, stepNumber, applicationBaseUrl, used.resolved(), attempt, login, variables, sources,
+                    virtualUser, iteration, recorder, retryAfter);
             if (!outcome.success() && Integer.valueOf(403).equals(outcome.httpStatus())) {
                 return withError(outcome, outcome.error() + " ; refusée de nouveau avec un nouveau jeton CSRF");
             }
         }
         return outcome;
+    }
+
+    /** Mode Session : reponse ramenee a la page de connexion, ou 401 de l'application (meme origine). */
+    private static boolean sessionExpired(VirtualUserLogin login, StepOutcome outcome, String applicationBaseUrl) {
+        if (login.takeExpired()) return true;
+        return !outcome.success() && Integer.valueOf(401).equals(outcome.httpStatus())
+                && CsrfProtection.sameOrigin(outcome.requestUrl(), applicationBaseUrl);
     }
 
     private static StepOutcome withError(StepOutcome outcome, String error) {
@@ -343,8 +393,8 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
     }
 
     private StepOutcome executeStep(VirtualUserClients clients, StepExecutionSpec step, int stepNumber, String applicationBaseUrl,
-            ResolvedAuth resolvedAuth, CsrfProtection.Attempt csrf, VariableContext variables, VariableSources sources, int virtualUser, int iteration,
-            RequestDetailRecorder recorder, RetryAfterHandler retryAfter) {
+            ResolvedAuth resolvedAuth, CsrfProtection.Attempt csrf, VirtualUserLogin login, VariableContext variables, VariableSources sources,
+            int virtualUser, int iteration, RequestDetailRecorder recorder, RetryAfterHandler retryAfter) {
         HttpClient client = clients.forStep(step);
         // ${csrfToken} dans les gabarits : jeton recupere avant de construire la requete.
         if (csrf != null && CsrfProtection.usesVariable(step)) {
@@ -389,34 +439,43 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
             java.net.http.HttpHeaders responseHeaders;
             String body = null;
             CappedBody keptBody = null;
+            HttpResponse<?> received;
             if (readBody) {
                 HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+                received = response;
                 statusCode = response.statusCode();
                 responseHeaders = response.headers();
                 body = response.body();
                 if (detailOn) keptBody = CappedBody.of(body, RequestDetailRecorder.BODY_LIMIT_BYTES);
             } else if (detailOn) {
                 HttpResponse<CappedBody> response = client.send(request, CappedBody.handler(RequestDetailRecorder.BODY_LIMIT_BYTES));
+                received = response;
                 statusCode = response.statusCode();
                 responseHeaders = response.headers();
                 keptBody = response.body();
             } else {
                 // Corps non lu.
                 HttpResponse<String> response = client.send(request, discardingAsString());
+                received = response;
                 statusCode = response.statusCode();
                 responseHeaders = response.headers();
             }
             long elapsed = elapsedMs(startedAt);
             // 429 : delai demande par la cible.
             if (retryAfter != null) retryAfter.recordResponse(statusCode, responseHeaders);
+            // Mode Session : reponse ramenee a la page de connexion = session expiree (l'appelant reconnecte le VU).
+            boolean toLoginPage = login != null && login.session().redirectedToLoginPage(step, received);
+            if (toLoginPage) login.expired();
             boolean statusOk = evaluateSuccess(step, statusCode);
             boolean assertionOk = !hasAssertion || body.contains(step.assertionBodyContains());
             // Controles optionnels : temps de reponse maximal et assertion JSON.
             String jsonProblem = statusOk && assertionOk ? StepChecks.jsonAssertionProblem(objectMapper, body,
                     step.assertionJsonPath(), step.assertionJsonOperator(), step.assertionJsonValue()) : null;
             String timeProblem = StepChecks.responseTimeProblem(step.maxResponseTimeMs(), elapsed);
-            boolean success = statusOk && assertionOk && jsonProblem == null && timeProblem == null;
-            String error = !statusOk
+            boolean success = !toLoginPage && statusOk && assertionOk && jsonProblem == null && timeProblem == null;
+            String error = toLoginPage
+                    ? SESSION_EXPIRED_MESSAGE
+                    : !statusOk
                     ? "Reponse HTTP " + statusCode + " (attendu " + describeExpectation(step) + ")"
                     : !assertionOk
                     ? missingContentMessage(step.assertionBodyContains())

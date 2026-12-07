@@ -14,6 +14,8 @@ final class VirtualUserClients {
     private final long connectTimeoutSeconds;
     private final HttpClient following;
     private HttpClient notFollowing;
+    /** Session de cet utilisateur virtuel (mode Session), creee a sa premiere requete. */
+    private VirtualUserLogin login;
 
     VirtualUserClients(VirtualUserCookieJar cookies, NetworkProfile network, long connectTimeoutSeconds) {
         this.network = network;
@@ -38,8 +40,19 @@ final class VirtualUserClients {
 
     HttpClient forStep(StepExecutionSpec step) {
         if (!Boolean.FALSE.equals(step.followRedirects())) return following;
+        return notFollowing();
+    }
+
+    /** Client qui ne suit pas les redirections (connexion du mode Session : la redirection est lue, pas suivie). */
+    HttpClient notFollowing() {
         if (notFollowing == null) notFollowing = build(HttpClient.Redirect.NEVER);
         return notFollowing;
+    }
+
+    /** Session de cet utilisateur virtuel pour la connexion "session". */
+    VirtualUserLogin login(SessionLogin session) {
+        if (login == null) login = new VirtualUserLogin(session, this);
+        return login;
     }
 
     private HttpClient build(HttpClient.Redirect redirect) {

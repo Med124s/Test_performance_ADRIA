@@ -123,7 +123,6 @@ public class StepTestRunner {
                     "Authentification de l'application échouée : " + TestRunMasking.maskSecrets(e.getMessage(), secrets) + ".",
                     elapsedMs(authStartedAt));
         }
-        listener.authenticated(authResult);
         // Premiere iteration : premiere ligne CSV ; variables fournies = captures des etapes precedentes.
         variables.startIteration(plan.csvRow());
         VariableContext context = variables;
@@ -135,6 +134,20 @@ public class StepTestRunner {
         CsrfProtection csrf = CsrfProtection.of(authSpec, objectMapper, proxyAuthorization, defaultTimeoutSeconds);
         HttpClient following = newClient(HttpClient.Redirect.NORMAL, cookies, plan.network());
         HttpClient notFollowing = newClient(HttpClient.Redirect.NEVER, cookies, plan.network());
+        // Mode Session : connexion comme un utilisateur virtuel, avec les cookies du test et les variables de la premiere iteration.
+        SessionLogin session = resolvedAuth != null
+                ? SessionLogin.of(authSpec, plan.applicationBaseUrl(), plan.network(), objectMapper, proxyAuthorization, defaultTimeoutSeconds)
+                : null;
+        if (session != null) {
+            SessionLogin.Attempt login = session.login(notFollowing, cookies, context::get);
+            if (!login.ok()) resolvedAuth = null;
+            authResult = login.ok()
+                    ? new AuthResult(authType(authSpec), true, describeAuth(authSpec), elapsedMs(authStartedAt))
+                    : new AuthResult(authType(authSpec), false,
+                            "Authentification de l'application échouée : " + TestRunMasking.maskSecrets(login.error(), secrets) + ".",
+                            elapsedMs(authStartedAt));
+        }
+        listener.authenticated(authResult);
 
         List<StepResult> results = new ArrayList<>();
         String skipReason = resolvedAuth == null ? "Non exécutée : l'authentification de l'application a échoué." : null;
@@ -162,7 +175,7 @@ public class StepTestRunner {
                 } else {
                     listener.stepStarted(index, step);
                     int stepNumber = i < plan.stepNumbers().size() ? plan.stepNumbers().get(i) : index;
-                    result = executeStep(index, stepNumber, step, plan, resolvedAuth, csrf, cookies, context, secrets,
+                    result = executeStep(index, stepNumber, step, plan, resolvedAuth, csrf, session, cookies, context, secrets,
                             deadline, following, notFollowing, urlWarning);
                     if (!result.success()) {
                         timedOut |= "GLOBAL_TIMEOUT".equals(result.errorKind());
@@ -193,7 +206,7 @@ public class StepTestRunner {
     }
 
     private StepResult executeStep(int index, int stepNumber, StepExecutionSpec step, TestRunPlan plan, ResolvedAuth auth,
-            CsrfProtection csrf, VirtualUserCookieJar cookies, VariableContext variables, Set<String> secrets, long deadline,
+            CsrfProtection csrf, SessionLogin session, VirtualUserCookieJar cookies, VariableContext variables, Set<String> secrets, long deadline,
             HttpClient following, HttpClient notFollowing, UrlWarning urlWarning) {
         // ${csrfToken} dans les gabarits : jeton recupere avant de construire la requete, comme dans le moteur.
         if (csrf != null && variables.csrfToken() == null && CsrfProtection.usesVariable(step)) {
@@ -305,7 +318,9 @@ public class StepTestRunner {
         String jsonProblem = hasJson ? StepChecks.jsonAssertionProblem(objectMapper, fullText, step.assertionJsonPath(),
                 step.assertionJsonOperator(), step.assertionJsonValue()) : null;
         String timeProblem = StepChecks.responseTimeProblem(step.maxResponseTimeMs(), durationMs);
-        boolean success = statusOk && !Boolean.FALSE.equals(assertionOk) && jsonProblem == null && timeProblem == null;
+        // Mode Session : reponse ramenee a la page de connexion = session expiree, comme dans le moteur.
+        boolean toLoginPage = session != null && session.redirectedToLoginPage(step, response);
+        boolean success = !toLoginPage && statusOk && !Boolean.FALSE.equals(assertionOk) && jsonProblem == null && timeProblem == null;
 
         CaptureCheck capture = null;
         if (captureConfigured) {
@@ -351,7 +366,9 @@ public class StepTestRunner {
                 TestRunMasking.maskHeaders(responseHeaders, Set.of(), secrets),
                 TestRunMasking.maskBody(displayed, secrets), truncated, !truncated && isJson(displayed));
 
-        String error = !statusOk
+        String error = toLoginPage
+                ? HttpClientExecutionEngine.SESSION_EXPIRED_MESSAGE + "."
+                : !statusOk
                 ? "Réponse HTTP " + status + (statusText.isEmpty() ? "" : " " + statusText) + " (attendu " + expected + ")."
                 : Boolean.FALSE.equals(assertionOk)
                 ? HttpClientExecutionEngine.missingContentMessage(TestRunMasking.maskSecrets(step.assertionBodyContains(), secrets))
@@ -366,7 +383,7 @@ public class StepTestRunner {
                         jsonProblem == null ? null : TestRunMasking.maskSecrets(jsonProblem, secrets) + ".") : null);
         boolean assertionFailed = Boolean.FALSE.equals(assertionOk) || jsonProblem != null;
         return new StepResult(index, step.stepId(), step.name(), success ? TestRunResponse.PASSED : TestRunResponse.FAILED,
-                success, error, !statusOk ? "HTTP_STATUS" : assertionFailed ? "ASSERTION"
+                success, error, toLoginPage ? "SESSION_EXPIRED" : !statusOk ? "HTTP_STATUS" : assertionFailed ? "ASSERTION"
                         : timeProblem != null ? "RESPONSE_TIME" : null,
                 sent, received, checks, urlWarning, List.copyOf(warnings));
     }
@@ -486,6 +503,8 @@ public class StepTestRunner {
                     ? "Clé API ajoutée au paramètre d'URL « " + c.apiKeyName() + " »."
                     : "Clé API ajoutée à l'en-tête « " + c.apiKeyName() + " ».";
             case BASIC -> "Authentification Basic ajoutée à chaque requête.";
+            case SESSION_LOGIN -> "Session ouverte : connexion via POST " + c.loginPath()
+                    + " (cookies de session renvoyés automatiquement à chaque requête).";
             case NONE -> "Aucune authentification configurée sur l'application.";
         };
     }

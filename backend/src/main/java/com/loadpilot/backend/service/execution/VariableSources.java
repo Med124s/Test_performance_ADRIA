@@ -47,6 +47,11 @@ public final class VariableSources {
         return csvRows.get(virtualUser % csvRows.size());
     }
 
+    /** Ligne CSV du premier utilisateur virtuel, sans faire avancer la distribution (connexion d'essai du mode Session). */
+    public Map<String, String> firstRow() {
+        return csvRows.isEmpty() ? Map.of() : csvRows.get(0);
+    }
+
     public Map<String, String> scenarioVariables() {
         return scenarioVariables;
     }

@@ -59,7 +59,8 @@ public class ApplicationAuthenticator {
                 yield new ResolvedAuth(Map.of("Authorization", "Basic " + encoded), Map.of(), null);
             }
             case LOGIN_TOKEN -> login(c, applicationBaseUrl, timeoutSeconds, network);
-            case NONE -> ResolvedAuth.none();
+            // Mode Session : rien a ajouter aux requetes, chaque utilisateur virtuel se connecte (SessionLogin).
+            case SESSION_LOGIN, NONE -> ResolvedAuth.none();
         };
     }
 

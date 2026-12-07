@@ -24,6 +24,7 @@ import com.loadpilot.backend.service.AuditLogService;
 import com.loadpilot.backend.service.auth.ApplicationAuthSpec;
 import com.loadpilot.backend.service.auth.ApplicationAuthSupport;
 import com.loadpilot.backend.service.execution.ApplicationAuthenticationException;
+import com.loadpilot.backend.service.execution.SessionLogin;
 import com.loadpilot.backend.service.execution.ResolvedAuth;
 import com.loadpilot.backend.service.execution.UrlResolver;
 import com.loadpilot.backend.service.http.HttpAvailabilityChecker;
@@ -209,7 +210,8 @@ public class ApplicationServiceImpl implements ApplicationService {
         try {
             Application application = findOrThrow(id);
 
-            // Test selon le mode d'authentification : GET sur l'URL (aucune), POST de connexion (LOGIN_TOKEN), ou verification des identifiants (Bearer, cle API, Basic).
+            // Test selon le mode d'authentification : GET sur l'URL (aucune), POST de connexion (LOGIN_TOKEN), connexion avec
+            // des cookies puis verification (SESSION_LOGIN), ou verification des identifiants (Bearer, cle API, Basic).
             ApplicationAuthSpec spec = authSupport.toSpec(application);
             Duration timeout = Duration.ofSeconds(timeoutSeconds);
             // Proxy propre a l'application verifie d'abord.
@@ -219,10 +221,14 @@ public class ApplicationServiceImpl implements ApplicationService {
             }
             CheckOutcome outcome = switch (spec.type()) {
                 case LOGIN_TOKEN -> verifyLogin(application);
+                case SESSION_LOGIN -> verifySession(application, spec);
                 case BEARER_TOKEN, API_KEY, BASIC -> verifyCredentials(application, spec, timeout);
                 case NONE -> checkPublicUrl(application, timeout);
             };
-            if (outcome.status() == ApplicationStatus.CONNECTED && spec.csrf() != null) outcome = checkCsrf(application, spec, outcome);
+            // Mode Session : jeton CSRF deja recupere avec les cookies de la session (verifySession).
+            if (outcome.status() == ApplicationStatus.CONNECTED && spec.csrf() != null && spec.type() != ApplicationAuthType.SESSION_LOGIN) {
+                outcome = checkCsrf(application, spec, outcome);
+            }
             return finishTest(application, outcome);
         } catch (RuntimeException e) {
             auditLogService.record(AuditEvent.of(AuditAction.TEST, AuditModule.APPLICATION)
@@ -283,6 +289,57 @@ public class ApplicationServiceImpl implements ApplicationService {
                         "Endpoint de connexion injoignable : " + e.getMessage() + ".", noResponse(e.getMessage()));
             };
         }
+    }
+
+    /**
+     * Mode Session : connexion comme un nouvel utilisateur virtuel (sans variables de scenario), puis GET sur l'endpoint
+     * de verification avec ses cookies s'il est indique (2xx attendu), puis jeton CSRF avec ces memes cookies.
+     */
+    private CheckOutcome verifySession(Application application, ApplicationAuthSpec spec) {
+        SessionLogin.Verification v = SessionLogin.verify(spec, application.getUrl(),
+                com.loadpilot.backend.service.http.NetworkProfile.of(application), objectMapper, timeoutSeconds);
+        SessionLogin.Attempt login = v.login();
+        HttpAvailabilityResult loginResult = new HttpAvailabilityResult(login.httpStatus() != null, login.httpStatus(), v.loginMs(),
+                login.error());
+        if (!login.ok()) {
+            return switch (login.failure()) {
+                case UNREACHABLE -> new CheckOutcome(ApplicationStatus.ERROR,
+                        "Endpoint de connexion injoignable : " + login.error() + ".", noResponse(login.error()));
+                case REJECTED -> login.httpStatus() == 401 || login.httpStatus() == 403
+                        ? new CheckOutcome(ApplicationStatus.FAILED, "Identifiants refusés (" + login.httpStatus() + ").", loginResult)
+                        : new CheckOutcome(ApplicationStatus.FAILED, "L'endpoint de connexion a répondu avec une erreur (HTTP "
+                                + login.httpStatus() + ") : vérifiez le chemin.", loginResult);
+                case REDIRECTED_TO_LOGIN, COOKIE_MISSING -> new CheckOutcome(ApplicationStatus.FAILED,
+                        "C" + login.error().substring(1) + ".", loginResult);
+                case CONFIGURATION -> new CheckOutcome(ApplicationStatus.FAILED, "Connexion impossible à tester : " + login.error()
+                        + ". Des identifiants qui dépendent du scénario se testent avec « Tester » sur un scénario.", noResponse(login.error()));
+            };
+        }
+        String path = spec.config().verificationPath();
+        HttpAvailabilityResult verified = v.verificationStatus() != null
+                ? new HttpAvailabilityResult(true, v.verificationStatus(), v.loginMs(), null) : loginResult;
+        if (v.verificationError() != null) {
+            return new CheckOutcome(ApplicationStatus.ERROR,
+                    "Endpoint de vérification injoignable : " + v.verificationError() + ".", noResponse(v.verificationError()));
+        }
+        if (v.verificationRedirectedToLogin()) {
+            return new CheckOutcome(ApplicationStatus.FAILED, "Session refusée : " + path
+                    + " redirige vers la page de connexion malgré la connexion.", verified);
+        }
+        Integer code = v.verificationStatus();
+        if (code != null && (code == 401 || code == 403)) {
+            return new CheckOutcome(ApplicationStatus.FAILED, "Session refusée par " + path + " (" + code + ").", verified);
+        }
+        if (code != null && (code < 200 || code >= 300)) {
+            return new CheckOutcome(ApplicationStatus.FAILED,
+                    "L'endpoint de vérification a répondu avec une erreur (HTTP " + code + ").", verified);
+        }
+        String message = code != null
+                ? "Session ouverte et acceptée par " + path + " (HTTP " + code + ")."
+                : "Session ouverte (connexion HTTP " + login.httpStatus() + ").";
+        if (v.csrfError() != null) return new CheckOutcome(ApplicationStatus.FAILED, message + " " + v.csrfError() + ".", verified);
+        if (spec.csrf() != null) message += " Jeton CSRF obtenu (GET " + spec.csrf().fetchPath() + ").";
+        return new CheckOutcome(ApplicationStatus.CONNECTED, message, verified);
     }
 
     /** Message de refus propre au type d'authentification. */

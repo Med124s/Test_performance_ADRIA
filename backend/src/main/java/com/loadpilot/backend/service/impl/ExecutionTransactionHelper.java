@@ -247,6 +247,11 @@ public class ExecutionTransactionHelper {
             execution.setCsrfFailures(outcome.csrf().failures());
             execution.setCsrfRenewals(outcome.csrf().renewals());
         }
+        if (outcome.session() != null) {
+            execution.setSessionLogins(outcome.session().logins());
+            execution.setSessionLoginFailures(outcome.session().failures());
+            execution.setSessionRenewals(outcome.session().renewals());
+        }
 
         // Compteurs relus en base.
         executionStepResultRepository.flush();
