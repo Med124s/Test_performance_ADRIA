@@ -2,6 +2,7 @@ package com.loadpilot.backend.service.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.loadpilot.backend.dto.response.SessionCountersResponse;
 import com.loadpilot.backend.entity.AppUser;
 import com.loadpilot.backend.entity.Application;
 import com.loadpilot.backend.entity.Execution;
@@ -12,6 +13,7 @@ import com.loadpilot.backend.repository.AppUserRepository;
 import com.loadpilot.backend.repository.ApplicationRepository;
 import com.loadpilot.backend.repository.ExecutionRepository;
 import com.loadpilot.backend.repository.ScenarioRepository;
+import com.loadpilot.backend.service.ExecutionService;
 import com.loadpilot.backend.service.execution.ResultSummary;
 import com.loadpilot.backend.service.execution.ScenarioExecutionOutcome;
 import com.loadpilot.backend.service.execution.SessionLogin;
@@ -25,12 +27,13 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.ActiveProfiles;
 
-/** Compteurs de connexion du mode Session : enregistres en fin d'execution ; absents dans les autres modes. */
+/** Compteurs de connexion du mode Session : enregistres en fin d'execution, rendus par le detail et le rapport ; absents dans les autres modes. */
 @SpringBootTest
 @ActiveProfiles("test")
 class ExecutionSessionCountersTest {
 
     @Autowired private ExecutionTransactionHelper transactionHelper;
+    @Autowired private ExecutionService executionService;
     @Autowired private ExecutionRepository executionRepository;
     @Autowired private ScenarioRepository scenarioRepository;
     @Autowired private ApplicationRepository applicationRepository;
@@ -64,6 +67,9 @@ class ExecutionSessionCountersTest {
         assertThat(saved.getSessionLoginFailures()).isEqualTo(2);
         assertThat(saved.getSessionRenewals()).isEqualTo(4);
         assertThat(saved.getCsrfFetches()).isNull();
+        SessionCountersResponse expected = new SessionCountersResponse(21, 2, 4);
+        assertThat(executionService.getById(execution.getId(), false).session()).isEqualTo(expected);
+        assertThat(executionService.getReport(execution.getId()).session()).isEqualTo(expected);
     }
 
     @Test
@@ -75,5 +81,6 @@ class ExecutionSessionCountersTest {
         Execution saved = executionRepository.findById(execution.getId()).orElseThrow();
         assertThat(saved.getSessionLogins()).isNull();
         assertThat(saved.getSessionRenewals()).isNull();
+        assertThat(executionService.getById(execution.getId(), false).session()).isNull();
     }
 }

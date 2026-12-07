@@ -19,6 +19,11 @@ public record ApplicationAuthResponse(
         boolean tokenConfigured,
         boolean apiKeyValueConfigured,
         boolean passwordConfigured,
-        boolean loginBodyConfigured
+        boolean loginBodyConfigured,
+        /** SESSION_LOGIN : format du corps (null = JSON), cookie de session attendu, page de connexion, reconnexion a chaque iteration. */
+        com.loadpilot.backend.enums.LoginBodyFormat loginBodyFormat,
+        String sessionCookieName,
+        String loginPagePath,
+        boolean reloginEachIteration
 ) {
 }

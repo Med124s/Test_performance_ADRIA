@@ -3,6 +3,7 @@ package com.loadpilot.backend.dto.request;
 import com.loadpilot.backend.enums.ApiKeyLocation;
 import com.loadpilot.backend.enums.ApplicationAuthType;
 import com.loadpilot.backend.enums.CaptureSource;
+import com.loadpilot.backend.enums.LoginBodyFormat;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
@@ -49,7 +50,21 @@ public record ApplicationAuthRequest(
         String verificationPath,
 
         /** LOGIN_TOKEN : JSON (defaut) = tokenJsonPath est un chemin dans le corps ; HEADER = nom de l'en-tete de reponse. */
-        CaptureSource tokenSource
+        CaptureSource tokenSource,
+
+        /** SESSION_LOGIN : corps JSON (defaut) ou formulaire (champs du JSON). */
+        LoginBodyFormat loginBodyFormat,
+
+        /** SESSION_LOGIN : cookie que la connexion doit poser (ex : JSESSIONID) ; vide = non verifie. */
+        @Size(max = 255, message = "Le nom du cookie de session ne doit pas depasser 255 caracteres.")
+        String sessionCookieName,
+
+        /** SESSION_LOGIN : page vers laquelle l'application redirige une session expiree ; vide = endpoint de connexion. */
+        @Size(max = 1000, message = "La page de connexion ne doit pas depasser 1000 caracteres.")
+        String loginPagePath,
+
+        /** SESSION_LOGIN : nouvelle connexion a chaque iteration (defaut : session gardee). */
+        Boolean reloginEachIteration
 ) {
 
     public ApplicationAuthRequest(ApplicationAuthType type, String token, String apiKeyName, String apiKeyValue,
@@ -64,5 +79,12 @@ public record ApplicationAuthRequest(
             String tokenJsonPath, String tokenHeaderName, String tokenPrefix, String verificationPath) {
         this(type, token, apiKeyName, apiKeyValue, apiKeyLocation, username, password, loginPath, loginBody,
                 tokenJsonPath, tokenHeaderName, tokenPrefix, verificationPath, null);
+    }
+
+    public ApplicationAuthRequest(ApplicationAuthType type, String token, String apiKeyName, String apiKeyValue,
+            ApiKeyLocation apiKeyLocation, String username, String password, String loginPath, String loginBody,
+            String tokenJsonPath, String tokenHeaderName, String tokenPrefix, String verificationPath, CaptureSource tokenSource) {
+        this(type, token, apiKeyName, apiKeyValue, apiKeyLocation, username, password, loginPath, loginBody,
+                tokenJsonPath, tokenHeaderName, tokenPrefix, verificationPath, tokenSource, null, null, null, null);
     }
 }

@@ -53,6 +53,14 @@ public final class MapperSupport {
                 e.getCsrfFailures() != null ? e.getCsrfFailures() : 0, e.getCsrfRenewals() != null ? e.getCsrfRenewals() : 0);
     }
 
+    /** Compteurs de connexion du mode Session ; null dans les autres modes (ou execution anterieure). */
+    public static com.loadpilot.backend.dto.response.SessionCountersResponse executionSession(Execution e) {
+        if (e.getSessionLogins() == null) return null;
+        return new com.loadpilot.backend.dto.response.SessionCountersResponse(e.getSessionLogins(),
+                e.getSessionLoginFailures() != null ? e.getSessionLoginFailures() : 0,
+                e.getSessionRenewals() != null ? e.getSessionRenewals() : 0);
+    }
+
     /** Serie d'essais de stress de l'execution ; null hors serie. */
     @Named("executionSeries")
     public static com.loadpilot.backend.dto.response.StressSeriesRefResponse executionSeries(Execution e) {

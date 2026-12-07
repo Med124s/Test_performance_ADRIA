@@ -39,6 +39,8 @@ public record ExecutionDetailResponse(
         /** Serie d'essais de stress de l'execution ; null hors serie. */
         StressSeriesRefResponse series,
         /** Protection CSRF : requetes ajoutees par LoadPilot ; null sans protection. */
-        CsrfCountersResponse csrf
+        CsrfCountersResponse csrf,
+        /** Mode Session : connexions des utilisateurs virtuels ; null dans les autres modes. */
+        SessionCountersResponse session
 ) {
 }

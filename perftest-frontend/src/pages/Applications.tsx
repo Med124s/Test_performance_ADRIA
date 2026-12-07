@@ -911,7 +911,7 @@ function Applications() {
                   <div style={{ fontSize: '13.5px', fontWeight: 500 }}>
                     <i className={`bi ${editingApp.auth?.type && editingApp.auth.type !== 'NONE' ? 'bi-shield-lock text-success' : 'bi-unlock'} me-1`}></i>
                     {authTypeLabel(editingApp.auth?.type)}
-                    {editingApp.auth?.type === 'LOGIN_TOKEN' && editingApp.auth.loginPath && (
+                    {(editingApp.auth?.type === 'LOGIN_TOKEN' || editingApp.auth?.type === 'SESSION_LOGIN') && editingApp.auth.loginPath && (
                       <span style={{ color: 'var(--pt-text-muted)' }}> — POST {editingApp.auth.loginPath}</span>
                     )}
                     {editingApp.auth?.type === 'API_KEY' && editingApp.auth.apiKeyName && (

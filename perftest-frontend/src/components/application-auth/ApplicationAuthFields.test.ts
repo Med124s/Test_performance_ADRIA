@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { BackendApplicationAuthResponse } from '../../types/backendContracts'
-import { AuthForm, EMPTY_AUTH_FORM, authFormToRequest, validateAuthForm } from './ApplicationAuthFields'
+import {
+  AuthForm, EMPTY_AUTH_FORM, FORM_BODY_MESSAGE, LOGIN_PAGE_MESSAGE, authFormFromResponse, authFormToRequest, validateAuthForm,
+} from './ApplicationAuthFields'
 
 // Messages identiques à ceux de ApplicationAuthSupport (backend).
 
@@ -96,5 +98,50 @@ describe('validateAuthForm — parité avec le backend', () => {
     const login = form({ type: 'LOGIN_TOKEN', loginBody: '{"u":"a"}' })
     expect(validateAuthForm(login)).toEqual({})
     expect(authFormToRequest(login)).not.toHaveProperty('verificationPath')
+  })
+})
+
+describe('Mode Session — parité avec le backend', () => {
+  const session = (patch: Partial<AuthForm>) => form({
+    type: 'SESSION_LOGIN', loginPath: '/login', loginBody: '{"username":"${username}","password":"${password}"}', ...patch,
+  })
+
+  it('endpoint et identifiants suffisent ; vérification, cookie et page facultatifs', () => {
+    expect(validateAuthForm(session({}))).toEqual({})
+    expect(validateAuthForm(session({ loginPath: ' ' })).loginPath).toBe("Indiquez l'endpoint de connexion (ex : /api/auth/login).")
+    expect(validateAuthForm(session({ loginBody: '' })).loginBody).toBe('Indiquez les identifiants envoyés (JSON).')
+    expect(validateAuthForm(session({ loginBody: '' }), stored({ type: 'SESSION_LOGIN', loginBodyConfigured: true }))).toEqual({})
+    expect(validateAuthForm(session({ loginBody: 'username=a' })).loginBody).toBe('Le corps doit être un JSON valide.')
+  })
+
+  it('formulaire : objet JSON aux valeurs simples', () => {
+    expect(validateAuthForm(session({ loginBodyFormat: 'FORM', loginBody: '["a"]' })).loginBody).toBe(FORM_BODY_MESSAGE)
+    expect(validateAuthForm(session({ loginBodyFormat: 'FORM', loginBody: '{"user":{"name":"a"}}' })).loginBody).toBe(FORM_BODY_MESSAGE)
+    expect(validateAuthForm(session({ loginBodyFormat: 'FORM', loginBody: '{"username":"a","remember":true,"pin":1234}' }))).toEqual({})
+  })
+
+  it('cookie de session, page de connexion et vérification validés comme sur le serveur', () => {
+    expect(validateAuthForm(session({ sessionCookieName: 'JSESSION ID' })).sessionCookieName).toBe('Nom de cookie invalide (ex : JSESSIONID).')
+    for (const page of ['login', 'http://other/login', '/${page}']) {
+      expect(validateAuthForm(session({ loginPagePath: page })).loginPagePath).toBe(LOGIN_PAGE_MESSAGE)
+    }
+    expect(validateAuthForm(session({ verificationPath: '/api/ me' })).verificationPath)
+      .toBe("L'endpoint de vérification ne doit pas contenir d'espace.")
+  })
+
+  it('requête : champs du mode Session seulement, facultatifs vides = null', () => {
+    expect(authFormToRequest(session({ token: 'ignored', sessionCookieName: ' JSESSIONID ', reloginEachIteration: true }))).toEqual({
+      type: 'SESSION_LOGIN', loginPath: '/login', loginBody: '{"username":"${username}","password":"${password}"}', loginBodyFormat: 'JSON',
+      sessionCookieName: 'JSESSIONID', loginPagePath: null, verificationPath: null, reloginEachIteration: true,
+    })
+  })
+
+  it('formulaire pré-rempli depuis la vue enregistrée, identifiants non renvoyés', () => {
+    const f = authFormFromResponse(stored({
+      type: 'SESSION_LOGIN', loginPath: '/signin', loginBodyConfigured: true, loginBodyFormat: 'FORM', sessionCookieName: 'SESSION',
+      loginPagePath: '/signin-page', verificationPath: '/me', reloginEachIteration: true,
+    }))
+    expect(f).toMatchObject({ type: 'SESSION_LOGIN', loginPath: '/signin', loginBody: '', loginBodyFormat: 'FORM', sessionCookieName: 'SESSION',
+      loginPagePath: '/signin-page', verificationPath: '/me', reloginEachIteration: true })
   })
 })

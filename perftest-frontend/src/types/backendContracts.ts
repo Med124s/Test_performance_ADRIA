@@ -135,7 +135,9 @@ export interface BackendIntegrations {
 // ---- Applications ----
 
 /** Authentification appliquée à toutes les requêtes vers l'application. */
-export type BackendApplicationAuthType = 'NONE' | 'BEARER_TOKEN' | 'API_KEY' | 'BASIC' | 'LOGIN_TOKEN'
+export type BackendApplicationAuthType = 'NONE' | 'BEARER_TOKEN' | 'API_KEY' | 'BASIC' | 'LOGIN_TOKEN' | 'SESSION_LOGIN'
+/** Mode Session : corps de connexion JSON (défaut) ou formulaire (champs du JSON envoyés en application/x-www-form-urlencoded). */
+export type BackendLoginBodyFormat = 'JSON' | 'FORM'
 export type BackendApiKeyLocation = 'HEADER' | 'QUERY'
 
 /** Où lire une valeur capturée dans la réponse : corps JSON (chemin), en-tête (nom, ou « Set-Cookie:NOM »)
@@ -161,8 +163,13 @@ export interface BackendApplicationAuthRequest {
   tokenSource?: BackendCaptureSource | null
   tokenHeaderName?: string | null
   tokenPrefix?: string | null
-  /** BEARER_TOKEN / API_KEY / BASIC : endpoint protégé utilisé par le test de connectivité. */
+  /** BEARER_TOKEN / API_KEY / BASIC : endpoint protégé utilisé par le test de connectivité (facultatif en mode Session). */
   verificationPath?: string | null
+  /** SESSION_LOGIN : format du corps, cookie de session attendu, page de connexion, reconnexion à chaque itération. */
+  loginBodyFormat?: BackendLoginBodyFormat | null
+  sessionCookieName?: string | null
+  loginPagePath?: string | null
+  reloginEachIteration?: boolean | null
 }
 
 /** Vue sans secret : seulement des indications "configuré". */
@@ -182,6 +189,11 @@ export interface BackendApplicationAuthResponse {
   apiKeyValueConfigured: boolean
   passwordConfigured: boolean
   loginBodyConfigured: boolean
+  /** SESSION_LOGIN : null = JSON. */
+  loginBodyFormat?: BackendLoginBodyFormat | null
+  sessionCookieName?: string | null
+  loginPagePath?: string | null
+  reloginEachIteration?: boolean
 }
 
 export interface BackendApplicationRequest {
@@ -971,11 +983,20 @@ export interface BackendExecutionReportResponse {
   series?: BackendStressSeriesRef | null
   /** Protection CSRF : requêtes ajoutées par LoadPilot ; null/absent sans protection. */
   csrf?: BackendCsrfCounters | null
+  /** Mode Session : connexions des utilisateurs virtuels ; null/absent dans les autres modes. */
+  session?: BackendSessionCounters | null
 }
 
 /** Protection CSRF pendant une exécution, hors résultats : récupérations du jeton, récupérations sans jeton, renouvellements après un 403. */
 export interface BackendCsrfCounters {
   fetches: number
+  failures: number
+  renewals: number
+}
+
+/** Mode Session pendant une exécution, hors résultats : requêtes de connexion (connexion d'essai comprise), connexions échouées, reconnexions après une session expirée. */
+export interface BackendSessionCounters {
+  logins: number
   failures: number
   renewals: number
 }
@@ -1014,6 +1035,8 @@ export interface BackendExecutionDetailResponse extends BackendExecutionResponse
   errorRatePercent?: number | null
   /** Protection CSRF : requêtes ajoutées par LoadPilot ; null/absent sans protection. */
   csrf?: BackendCsrfCounters | null
+  /** Mode Session : connexions des utilisateurs virtuels ; null/absent dans les autres modes. */
+  session?: BackendSessionCounters | null
 }
 
 

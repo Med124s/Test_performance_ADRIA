@@ -55,6 +55,18 @@ class StressReportPdfTest {
     }
 
     @Test
+    void sessionNote_sameTextAsTheReportPage() {
+        assertThat(ReportPdfWriter.sessionNote(null, false)).isNull();
+        assertThat(ReportPdfWriter.sessionNote(new com.loadpilot.backend.dto.response.SessionCountersResponse(0, 0, 0), true)).isNull();
+        assertThat(ReportPdfWriter.sessionNote(new com.loadpilot.backend.dto.response.SessionCountersResponse(26, 1, 3), false))
+                .isEqualTo("Mode Session : 26 requêtes de connexion, dont 1 connexion échouée ; 3 reconnexions après une session expirée. "
+                        + "Ces requêtes ne comptent pas dans les résultats.");
+        assertThat(ReportPdfWriter.sessionNote(new com.loadpilot.backend.dto.response.SessionCountersResponse(1, 0, 0), true))
+                .isEqualTo("Mode Session : 1 requête de connexion. Ces requêtes ne comptent pas dans les résultats. "
+                        + "Pendant la montée, elles se sont ajoutées au débit offert à la cible.");
+    }
+
+    @Test
     void chartMarkers_baselineBand_onset_andConfirmation() {
         var markers = ReportPdfWriter.stressMarkers(ReportPdfSamples.stressData().report().stress());
 

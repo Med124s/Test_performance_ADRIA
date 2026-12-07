@@ -28,6 +28,8 @@ public final class AuditSnapshots {
             case BEARER_TOKEN -> "Jeton Bearer";
             case API_KEY -> "Clé d’API";
             case BASIC -> "Identifiant et mot de passe (Basic)";
+            case LOGIN_TOKEN -> "Connexion auto";
+            case SESSION_LOGIN -> "Session (cookies)";
             default -> a.getAuthType().name();
         });
         m.put("Supervision CPU / RAM", a.getMonitoringType() == null ? null : switch (a.getMonitoringType()) {

@@ -4,6 +4,7 @@ import {
   BackendApplicationAuthResponse,
   BackendApplicationAuthType,
   BackendCaptureSource,
+  BackendLoginBodyFormat,
 } from '../../types/backendContracts'
 import { headerCaptureProblem, isSetCookie, joinHeaderCapture, splitHeaderCapture } from '../../utils/headerCapture'
 import InfoTip from '../InfoTip'
@@ -27,7 +28,15 @@ export interface AuthForm {
   tokenHeaderName: string
   tokenPrefix: string
   verificationPath: string
+  /** Mode Session : corps JSON ou formulaire, cookie de session attendu, page de connexion (vide = endpoint de connexion). */
+  loginBodyFormat: BackendLoginBodyFormat
+  sessionCookieName: string
+  loginPagePath: string
+  reloginEachIteration: boolean
 }
+
+/** Champs texte du formulaire (longueurs et champs envoyés). */
+type AuthTextField = Exclude<keyof AuthForm, 'reloginEachIteration'>
 
 export const EMPTY_AUTH_FORM: AuthForm = {
   type: 'NONE',
@@ -44,6 +53,10 @@ export const EMPTY_AUTH_FORM: AuthForm = {
   tokenHeaderName: 'Authorization',
   tokenPrefix: 'Bearer ',
   verificationPath: '',
+  loginBodyFormat: 'JSON',
+  sessionCookieName: '',
+  loginPagePath: '',
+  reloginEachIteration: false,
 }
 
 /** Formulaire pré-rempli depuis la vue backend (sans secret). */
@@ -62,6 +75,10 @@ export function authFormFromResponse(auth: BackendApplicationAuthResponse | null
     tokenHeaderName: auth.tokenHeaderName ?? EMPTY_AUTH_FORM.tokenHeaderName,
     tokenPrefix: auth.tokenPrefix ?? EMPTY_AUTH_FORM.tokenPrefix,
     verificationPath: auth.verificationPath ?? '',
+    loginBodyFormat: auth.loginBodyFormat === 'FORM' ? 'FORM' : 'JSON',
+    sessionCookieName: auth.sessionCookieName ?? '',
+    loginPagePath: auth.loginPagePath ?? '',
+    reloginEachIteration: !!auth.reloginEachIteration,
   }
 }
 
@@ -70,9 +87,11 @@ const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
 const QUERY_NAME = /^[^\s&=?#]+$/
 const JSON_PATH = /^(\$\.?)?(?:[A-Za-z0-9_-]+|\[\d{1,9}])(?:\[\d{1,9}])*(\.[A-Za-z0-9_-]+(?:\[\d{1,9}])*)*$/
 const LINE_BREAK = /[\r\n\u0000]/
+export const FORM_BODY_MESSAGE = 'Pour un formulaire, indiquez un objet JSON aux valeurs simples (ex : {"username": "…"}).'
+export const LOGIN_PAGE_MESSAGE = "La page de connexion est un chemin de l'application, commençant par / (ex : /login)."
 
 // Longueurs maximales de ApplicationAuthRequest.
-const MAX_LENGTH: Partial<Record<keyof AuthForm, [number, string]>> = {
+const MAX_LENGTH: Partial<Record<AuthTextField, [number, string]>> = {
   token: [4000, 'Le jeton ne doit pas depasser 4000 caracteres.'],
   apiKeyName: [255, 'Le nom de la cle API ne doit pas depasser 255 caracteres.'],
   apiKeyValue: [4000, 'La cle API ne doit pas depasser 4000 caracteres.'],
@@ -84,18 +103,32 @@ const MAX_LENGTH: Partial<Record<keyof AuthForm, [number, string]>> = {
   tokenHeaderName: [255, "Le nom d'en-tete ne doit pas depasser 255 caracteres."],
   tokenPrefix: [50, 'Le prefixe du jeton ne doit pas depasser 50 caracteres.'],
   verificationPath: [1000, "L'endpoint de verification ne doit pas depasser 1000 caracteres."],
+  sessionCookieName: [255, 'Le nom du cookie de session ne doit pas depasser 255 caracteres.'],
+  loginPagePath: [1000, 'La page de connexion ne doit pas depasser 1000 caracteres.'],
 }
 
 /** Types dont le test de connectivité vérifie les identifiants sur un endpoint protégé. */
 export const CREDENTIAL_CHECK_TYPES: BackendApplicationAuthType[] = ['BEARER_TOKEN', 'API_KEY', 'BASIC']
 
 /** Champs réellement envoyés pour chaque type (voir authFormToRequest). */
-const FIELDS_BY_TYPE: Record<BackendApplicationAuthType, (keyof AuthForm)[]> = {
+const FIELDS_BY_TYPE: Record<BackendApplicationAuthType, AuthTextField[]> = {
   NONE: [],
   BEARER_TOKEN: ['token', 'verificationPath'],
   API_KEY: ['apiKeyName', 'apiKeyValue', 'verificationPath'],
   BASIC: ['username', 'password', 'verificationPath'],
   LOGIN_TOKEN: ['loginPath', 'loginBody', 'tokenJsonPath', 'tokenHeaderName', 'tokenPrefix'],
+  SESSION_LOGIN: ['loginPath', 'loginBody', 'sessionCookieName', 'loginPagePath', 'verificationPath'],
+}
+
+/** Objet JSON dont aucune valeur n'est un objet ou un tableau (champs d'un formulaire). */
+function isFlatObject(text: string): boolean {
+  try {
+    const value: unknown = JSON.parse(text)
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+    return Object.values(value).every((v) => v === null || typeof v !== 'object')
+  } catch {
+    return false
+  }
 }
 
 /** Secret déjà enregistré pour ce type (champ vide = conservé). */
@@ -167,6 +200,25 @@ export function validateAuthForm(form: AuthForm, existing?: BackendApplicationAu
       if (LINE_BREAK.test(form.tokenPrefix)) set('tokenPrefix', 'Le préfixe ne doit pas contenir de retour à la ligne.')
       break
     }
+    case 'SESSION_LOGIN': {
+      const loginPath = form.loginPath.trim()
+      if (!loginPath) set('loginPath', "Indiquez l'endpoint de connexion (ex : /api/auth/login).")
+      else if (/\s/.test(loginPath)) set('loginPath', "Le chemin ne doit pas contenir d'espace.")
+      if (form.loginBody.trim()) {
+        try { JSON.parse(form.loginBody) } catch { set('loginBody', 'Le corps doit être un JSON valide.') }
+        if (form.loginBodyFormat === 'FORM' && !isFlatObject(form.loginBody)) set('loginBody', FORM_BODY_MESSAGE)
+      } else if (missing('loginBody')) {
+        set('loginBody', 'Indiquez les identifiants envoyés (JSON).')
+      }
+      const cookieName = form.sessionCookieName.trim()
+      if (cookieName && !HEADER_NAME.test(cookieName)) set('sessionCookieName', 'Nom de cookie invalide (ex : JSESSIONID).')
+      const loginPagePath = form.loginPagePath.trim()
+      if (loginPagePath && (!loginPagePath.startsWith('/') || /\s/.test(loginPagePath) || loginPagePath.includes('${'))) {
+        set('loginPagePath', LOGIN_PAGE_MESSAGE)
+      }
+      if (/\s/.test(form.verificationPath.trim())) set('verificationPath', "L'endpoint de vérification ne doit pas contenir d'espace.")
+      break
+    }
   }
   if (CREDENTIAL_CHECK_TYPES.includes(form.type)) {
     const verificationPath = form.verificationPath.trim()
@@ -196,6 +248,17 @@ export function authFormToRequest(form: AuthForm): BackendApplicationAuthRequest
         // Préfixe envoyé tel quel (y compris vide = jeton brut).
         tokenPrefix: form.tokenPrefix,
       }
+    case 'SESSION_LOGIN':
+      return {
+        type: form.type,
+        loginPath: opt(form.loginPath),
+        loginBody: form.loginBody.trim() ? form.loginBody : null,
+        loginBodyFormat: form.loginBodyFormat,
+        sessionCookieName: opt(form.sessionCookieName),
+        loginPagePath: opt(form.loginPagePath),
+        verificationPath: opt(form.verificationPath),
+        reloginEachIteration: form.reloginEachIteration,
+      }
     default:
       return { type: 'NONE' }
   }
@@ -204,6 +267,7 @@ export function authFormToRequest(form: AuthForm): BackendApplicationAuthRequest
 export const AUTH_TYPES: { type: BackendApplicationAuthType; label: string; icon: string; hint: string }[] = [
   { type: 'NONE', label: 'Aucune', icon: 'bi-unlock', hint: 'Application publique, aucune authentification.' },
   { type: 'LOGIN_TOKEN', label: 'Connexion auto', icon: 'bi-box-arrow-in-right', hint: 'LoadPilot se connecte, récupère le jeton et l’envoie à chaque requête.' },
+  { type: 'SESSION_LOGIN', label: 'Session', icon: 'bi-cookie', hint: 'Chaque utilisateur virtuel se connecte et garde ses cookies de session (formulaire de connexion, Spring Security…).' },
   { type: 'BEARER_TOKEN', label: 'Jeton Bearer', icon: 'bi-key', hint: 'Un jeton fixe envoyé dans « Authorization: Bearer … ».' },
   { type: 'API_KEY', label: 'Clé API', icon: 'bi-shield-lock', hint: 'Une clé envoyée dans un en-tête ou un paramètre d’URL.' },
   { type: 'BASIC', label: 'Basic', icon: 'bi-person-lock', hint: 'Utilisateur et mot de passe (Authorization: Basic …).' },
@@ -246,6 +310,7 @@ function ApplicationAuthFields({ value, onChange, errors, showErrors, existing, 
       case 'BASIC': return 'Authorization: Basic base64(utilisateur:mot de passe)'
       case 'LOGIN_TOKEN': return `${value.tokenHeaderName.trim() || 'Authorization'}: ${value.tokenPrefix}<jeton lu dans ${value.tokenSource === 'HEADER'
         ? `l’en-tête ${value.tokenJsonPath.trim() || '…'}` : value.tokenJsonPath.trim() || '$.token'}>`
+      case 'SESSION_LOGIN': return `Cookie: <cookies de session de chaque utilisateur virtuel${value.sessionCookieName.trim() ? `, dont ${value.sessionCookieName.trim()}` : ''}>`
       default: return null
     }
   })()
@@ -383,6 +448,86 @@ function ApplicationAuthFields({ value, onChange, errors, showErrors, existing, 
               <input className={`pt-form-control aa-mono ${err('tokenPrefix') ? 'is-invalid' : ''}`} value={value.tokenPrefix} onChange={(e) => set({ tokenPrefix: e.target.value })} placeholder="(aucun)" />
               {err('tokenPrefix') && <div className="aa-error">{err('tokenPrefix')}</div>}
             </div>
+          </div>
+        </div>
+      )}
+
+      {value.type === 'SESSION_LOGIN' && (
+        <div className="aa-fields">
+          <label className="aa-label" htmlFor="aa-session-login-path">Endpoint de connexion (POST) *</label>
+          <div className="aa-inline">
+            <span className="aa-method">POST</span>
+            <input id="aa-session-login-path" className={`pt-form-control aa-mono ${err('loginPath') ? 'is-invalid' : ''}`} value={value.loginPath}
+              onChange={(e) => set({ loginPath: e.target.value })} placeholder="/login" spellCheck={false} />
+          </div>
+          {err('loginPath') ? (
+            <div className="aa-error">{err('loginPath')}</div>
+          ) : baseUrl?.trim() && value.loginPath.trim() ? (
+            <div className="aa-help">Appel réel : <code>POST {resolveLoginUrl(baseUrl.trim(), value.loginPath.trim())}</code></div>
+          ) : null}
+
+          <label className="aa-label">Envoyer les identifiants en</label>
+          <div className="aa-segmented mb-1" role="radiogroup" aria-label="Format des identifiants">
+            {(['JSON', 'FORM'] as BackendLoginBodyFormat[]).map((format) => (
+              <button key={format} type="button" role="radio" aria-checked={value.loginBodyFormat === format}
+                className={value.loginBodyFormat === format ? 'active' : ''} onClick={() => set({ loginBodyFormat: format })}>
+                {format === 'JSON' ? 'Corps JSON' : 'Formulaire'}
+              </button>
+            ))}
+          </div>
+
+          <label className="aa-label" htmlFor="aa-session-body">
+            {value.loginBodyFormat === 'FORM' ? 'Champs du formulaire (JSON) *' : 'Identifiants envoyés (JSON) *'}
+            <InfoTip text="Variables ${…} du CSV ou du scénario acceptées : chaque utilisateur virtuel se connecte avec les siennes (ex : une ligne du CSV par utilisateur virtuel)." />
+          </label>
+          <textarea id="aa-session-body" className={`pt-form-control aa-mono ${err('loginBody') ? 'is-invalid' : ''}`} rows={4} spellCheck={false}
+            placeholder={keptPlaceholder('loginBody', '{"username": "${username}", "password": "${password}"}')} value={value.loginBody}
+            onChange={(e) => set({ loginBody: e.target.value })} />
+          {err('loginBody') ? (
+            <div className="aa-error">{err('loginBody')}</div>
+          ) : value.loginBodyFormat === 'FORM' ? (
+            <div className="aa-help">Envoyés comme un formulaire : <code>username=…&amp;password=…</code></div>
+          ) : null}
+
+          <div className="aa-row">
+            <div className="aa-grow">
+              <label className="aa-label" htmlFor="aa-session-cookie">
+                Cookie de session
+                <InfoTip text="Facultatif. S’il est indiqué, une connexion qui ne pose pas ce cookie est un échec." />
+              </label>
+              <input id="aa-session-cookie" className={`pt-form-control aa-mono ${err('sessionCookieName') ? 'is-invalid' : ''}`} value={value.sessionCookieName}
+                onChange={(e) => set({ sessionCookieName: e.target.value })} placeholder="ex : JSESSIONID" spellCheck={false} />
+              {err('sessionCookieName') && <div className="aa-error">{err('sessionCookieName')}</div>}
+            </div>
+            <div className="aa-grow">
+              <label className="aa-label" htmlFor="aa-session-page">
+                Page de connexion
+                <InfoTip text="Facultatif. Une redirection vers cette page signale une session expirée : l’utilisateur virtuel se reconnecte. Par défaut : l’endpoint de connexion." />
+              </label>
+              <input id="aa-session-page" className={`pt-form-control aa-mono ${err('loginPagePath') ? 'is-invalid' : ''}`} value={value.loginPagePath}
+                onChange={(e) => set({ loginPagePath: e.target.value })} placeholder={value.loginPath.trim() || '/login'} spellCheck={false} />
+              {err('loginPagePath') && <div className="aa-error">{err('loginPagePath')}</div>}
+            </div>
+          </div>
+
+          <label className="aa-label" htmlFor="aa-session-verification">
+            Endpoint de vérification
+            <InfoTip text="Facultatif. Le test de connexion l’appelle avec les cookies de la session : il doit répondre 2xx." />
+          </label>
+          <div className="aa-inline">
+            <span className="aa-method">GET</span>
+            <input id="aa-session-verification" className={`pt-form-control aa-mono ${err('verificationPath') ? 'is-invalid' : ''}`}
+              value={value.verificationPath} onChange={(e) => set({ verificationPath: e.target.value })} placeholder="ex : /api/account/balance" spellCheck={false} />
+          </div>
+          {err('verificationPath') && <div className="aa-error">{err('verificationPath')}</div>}
+
+          <div className="form-check mt-2">
+            <input className="form-check-input" type="checkbox" id="aa-session-relogin" checked={value.reloginEachIteration}
+              onChange={(e) => set({ reloginEachIteration: e.target.checked })} />
+            <label className="form-check-label" htmlFor="aa-session-relogin" style={{ fontSize: '13px' }}>
+              Se reconnecter à chaque itération
+            </label>
+            <InfoTip text="Par défaut, chaque utilisateur virtuel garde sa session d’une itération à l’autre et ne se reconnecte qu’après une expiration." />
           </div>
         </div>
       )}

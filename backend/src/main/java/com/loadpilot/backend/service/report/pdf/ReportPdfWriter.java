@@ -113,6 +113,8 @@ public final class ReportPdfWriter {
             }
             String csrf = csrfNote(r.csrf(), r.stress() != null);
             if (csrf != null) doc.add(note(csrf));
+            String session = sessionNote(r.session(), r.stress() != null);
+            if (session != null) doc.add(note(session));
             timeline(doc, writer, data.timeline(), stressMarkers(r.stress()));
             stepEvolution(doc, data.timeline());
             steps(doc, r.steps());
@@ -477,6 +479,25 @@ public final class ReportPdfWriter {
         }
         text.append(". Ces requêtes ne comptent pas dans les résultats.");
         if (stress && csrf.fetches() > 0) text.append(" Pendant la montée, elles se sont ajoutées au débit offert à la cible.");
+        return text.toString();
+    }
+
+    /** Mode Session : connexions des utilisateurs virtuels (meme texte que la page du rapport) ; null hors mode Session. */
+    static String sessionNote(com.loadpilot.backend.dto.response.SessionCountersResponse session, boolean stress) {
+        if (session == null || (session.logins() == 0 && session.failures() == 0 && session.renewals() == 0)) return null;
+        StringBuilder text = new StringBuilder("Mode Session : ").append(session.logins() > 0
+                ? PdfText.integer(session.logins()) + (session.logins() > 1 ? " requêtes de connexion" : " requête de connexion")
+                : "aucune requête de connexion");
+        if (session.failures() > 0) {
+            text.append(", dont ").append(PdfText.integer(session.failures()))
+                    .append(session.failures() > 1 ? " connexions échouées" : " connexion échouée");
+        }
+        if (session.renewals() > 0) {
+            text.append(" ; ").append(PdfText.integer(session.renewals()))
+                    .append(session.renewals() > 1 ? " reconnexions" : " reconnexion").append(" après une session expirée");
+        }
+        text.append(". Ces requêtes ne comptent pas dans les résultats.");
+        if (stress && session.logins() > 0) text.append(" Pendant la montée, elles se sont ajoutées au débit offert à la cible.");
         return text.toString();
     }
 

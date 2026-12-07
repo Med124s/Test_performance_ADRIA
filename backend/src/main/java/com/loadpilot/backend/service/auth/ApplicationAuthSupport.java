@@ -8,6 +8,7 @@ import com.loadpilot.backend.entity.Application;
 import com.loadpilot.backend.enums.ApiKeyLocation;
 import com.loadpilot.backend.enums.ApplicationAuthType;
 import com.loadpilot.backend.enums.CaptureSource;
+import com.loadpilot.backend.enums.LoginBodyFormat;
 import com.loadpilot.backend.exception.LoadConfigurationException;
 import com.loadpilot.backend.service.execution.ApplicationAuthenticator;
 import com.loadpilot.backend.service.execution.ResolvedAuth;
@@ -29,6 +30,8 @@ public class ApplicationAuthSupport {
             "^(\\$\\.?)?(?:[A-Za-z0-9_-]+|\\[\\d{1,9}])(?:\\[\\d{1,9}])*(\\.[A-Za-z0-9_-]+(?:\\[\\d{1,9}])*)*$");
     private static final Pattern WHITESPACE = Pattern.compile("\\s");
     private static final Pattern LINE_BREAK = Pattern.compile("[\\r\\n\\x00]");
+    static final String FORM_BODY_MESSAGE = "Pour un formulaire, indiquez un objet JSON aux valeurs simples (ex : {\"username\": \"…\"}).";
+    static final String LOGIN_PAGE_MESSAGE = "La page de connexion est un chemin de l'application, commençant par / (ex : /login).";
 
     private final ObjectMapper objectMapper;
     private final ApplicationAuthenticator authenticator;
@@ -130,8 +133,40 @@ public class ApplicationAuthSupport {
                 yield new ApplicationAuthConfig(null, null, null, null, null, null, loginPath, loginBody, tokenJsonPath, headerName, prefix,
                         null, tokenSource);
             }
-            // Mode Session : execution prete, enregistrement et interface au lot 2.
-            case SESSION_LOGIN -> throw new LoadConfigurationException("Le mode Session n'est pas encore disponible.");
+            case SESSION_LOGIN -> {
+                String loginPath = trim(request.loginPath());
+                require(loginPath, "Indiquez l'endpoint de connexion (ex : /api/auth/login).");
+                if (WHITESPACE.matcher(loginPath).find()) {
+                    throw new LoadConfigurationException("Le chemin ne doit pas contenir d'espace.");
+                }
+                LoginBodyFormat format = request.loginBodyFormat() == LoginBodyFormat.FORM ? LoginBodyFormat.FORM : null;
+                if (notBlank(request.loginBody()) && !isJson(request.loginBody())) {
+                    throw new LoadConfigurationException("Le corps doit être un JSON valide.");
+                }
+                String loginBody = keep(request.loginBody(), previous.loginBody());
+                require(loginBody, "Indiquez les identifiants envoyés (JSON).");
+                // Formulaire : champs d'un objet JSON, valeurs simples (corps conserve compris).
+                if (format == LoginBodyFormat.FORM && !isFlatObject(loginBody)) {
+                    throw new LoadConfigurationException(FORM_BODY_MESSAGE);
+                }
+                String cookieName = trim(request.sessionCookieName());
+                if (cookieName != null && !HEADER_NAME.matcher(cookieName).matches()) {
+                    throw new LoadConfigurationException("Nom de cookie invalide (ex : JSESSIONID).");
+                }
+                String loginPagePath = trim(request.loginPagePath());
+                if (loginPagePath != null && (!loginPagePath.startsWith("/") || WHITESPACE.matcher(loginPagePath).find()
+                        || loginPagePath.contains("${"))) {
+                    throw new LoadConfigurationException(LOGIN_PAGE_MESSAGE);
+                }
+                // Endpoint de verification facultatif (test de connexion, avec les cookies de la session).
+                String verificationPath = trim(request.verificationPath());
+                if (verificationPath != null && WHITESPACE.matcher(verificationPath).find()) {
+                    throw new LoadConfigurationException("L'endpoint de vérification ne doit pas contenir d'espace.");
+                }
+                yield new ApplicationAuthConfig(null, null, null, null, null, null, loginPath, loginBody, null, null, null,
+                        verificationPath, null, format, cookieName, loginPagePath,
+                        Boolean.TRUE.equals(request.reloginEachIteration()) ? Boolean.TRUE : null);
+            }
             case NONE -> throw new IllegalStateException("NONE traite plus haut.");
         };
         if (type == ApplicationAuthType.BEARER_TOKEN || type == ApplicationAuthType.API_KEY
@@ -166,7 +201,11 @@ public class ApplicationAuthSupport {
                 notBlank(c.token()),
                 notBlank(c.apiKeyValue()),
                 notBlank(c.password()),
-                notBlank(c.loginBody()));
+                notBlank(c.loginBody()),
+                c.loginBodyFormat(),
+                c.sessionCookieName(),
+                c.loginPagePath(),
+                Boolean.TRUE.equals(c.reloginEachIteration()));
     }
 
     /** Authentification et protection CSRF de l'application, pour une execution ou un test. */
@@ -232,6 +271,20 @@ public class ApplicationAuthSupport {
 
     private static void requireSingleLine(String value, String message) {
         if (LINE_BREAK.matcher(value).find()) throw new LoadConfigurationException(message);
+    }
+
+    /** Objet JSON dont aucune valeur n'est un objet ou un tableau (champs d'un formulaire). */
+    private boolean isFlatObject(String value) {
+        try {
+            com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(value);
+            if (node == null || !node.isObject()) return false;
+            for (com.fasterxml.jackson.databind.JsonNode field : node) {
+                if (field.isContainerNode()) return false;
+            }
+            return true;
+        } catch (JsonProcessingException e) {
+            return false;
+        }
     }
 
     private boolean isJson(String value) {
