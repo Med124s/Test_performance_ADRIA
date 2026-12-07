@@ -86,6 +86,42 @@ export function buildCsrfConfig(env = process.env) {
 
 export const csrfConfig = buildCsrfConfig()
 
+// Connexion par cookie de session — démonstration du mode Session de LoadPilot (POST /session/login).
+// Toujours disponible ; ces réglages ne changent rien aux autres modes d'authentification.
+//
+//   SESSION_TTL_SECONDS  durée de vie d'une session depuis la connexion, en secondes (défaut 1800) ; fixe, même si
+//                        la session sert sans arrêt : une petite valeur (ex : 20) montre les reconnexions pendant un test.
+//   SESSION_EXPIRED      401 (défaut) | redirect : réponse à une requête dont le cookie de session est expiré ou
+//                        inconnu ; redirect = 302 vers la page de connexion /session/login, comme Spring Security.
+//                        Sans aucun identifiant, la réponse reste 401.
+//   CSRF_LOGIN           1 / true : la connexion exige le jeton CSRF (en-tête X-CSRF-Token, obtenu par GET /api/csrf
+//                        avec CSRF_MODE=session) et le jeton change à la connexion, comme Spring Security.
+export const DEFAULT_SESSION_TTL_SECONDS = 1800
+export const SESSION_EXPIRED_MODES = ['401', 'redirect']
+
+export function buildSessionConfig(env = process.env) {
+  const rawTtl = String(env.SESSION_TTL_SECONDS ?? '').trim()
+  let ttlSeconds = rawTtl === '' ? DEFAULT_SESSION_TTL_SECONDS : Number(rawTtl)
+  if (!Number.isInteger(ttlSeconds) || ttlSeconds <= 0) {
+    console.warn(`[config] SESSION_TTL_SECONDS="${env.SESSION_TTL_SECONDS}" ignoré : attendu un nombre entier de secondes.`)
+    ttlSeconds = DEFAULT_SESSION_TTL_SECONDS
+  }
+  const rawExpired = String(env.SESSION_EXPIRED ?? '').trim().toLowerCase()
+  let expired = rawExpired === '' ? '401' : rawExpired
+  if (!SESSION_EXPIRED_MODES.includes(expired)) {
+    console.warn(`[config] SESSION_EXPIRED="${env.SESSION_EXPIRED}" ignoré : attendu ${SESSION_EXPIRED_MODES.join(' ou ')}.`)
+    expired = '401'
+  }
+  const rawCsrfLogin = String(env.CSRF_LOGIN ?? '').trim().toLowerCase()
+  const csrfLogin = ['1', 'true', 'yes', 'oui'].includes(rawCsrfLogin)
+  if (rawCsrfLogin !== '' && !csrfLogin && !['0', 'false', 'no', 'non'].includes(rawCsrfLogin)) {
+    console.warn(`[config] CSRF_LOGIN="${env.CSRF_LOGIN}" ignoré : attendu 1 ou 0.`)
+  }
+  return { ttlSeconds, expired, csrfLogin }
+}
+
+export const sessionConfig = buildSessionConfig()
+
 // Probabilités appliquées SEULEMENT après validation + auth réussies, sur
 // les endpoints d'écriture (transferts, facture, versement).
 //

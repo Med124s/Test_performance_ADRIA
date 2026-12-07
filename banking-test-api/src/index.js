@@ -10,7 +10,9 @@ import cors from 'cors'
 import promClient from 'prom-client'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { db, nextId, resetDatabase, resetTestData, dataSummary } from './db.js'
-import { latencyConfig, rollSimulatedOutcome, errorSimulationConfig, capacityConfig, overloadOutcome, csrfConfig } from './config.js'
+import {
+  latencyConfig, rollSimulatedOutcome, errorSimulationConfig, capacityConfig, overloadOutcome, csrfConfig, sessionConfig,
+} from './config.js'
 
 const app = express()
 
@@ -62,7 +64,7 @@ function simulateLatency(req) {
 }
 
 // ------------------------------------------------------------
-// Auth — 4 modes acceptés sur toutes les routes protégées, pour tester
+// Auth — 5 modes acceptés sur toutes les routes protégées, pour tester
 // chaque type d'authentification d'Application de LoadPilot :
 //   1. Bearer (session)  : jeton obtenu via POST /api/auth/login
 //                          (type LoadPilot "Connexion automatique").
@@ -71,7 +73,9 @@ function simulateLatency(req) {
 //                          paramètre ?api_key= ("Clé API").
 //   4. Basic             : identifiants d'un utilisateur, ex. agent001 /
 //                          test123 ("Basic").
-// Les jetons de session sont en mémoire (redémarrent à vide avec le
+//   5. Cookie de session : BANK_SESSION posé par POST /session/login
+//                          (type LoadPilot "Session", voir plus bas).
+// Les jetons et sessions sont en mémoire (redémarrent à vide avec le
 // serveur, pas de persistance voulue pour une démo).
 // ------------------------------------------------------------
 const tokens = new Map() // token -> user id
@@ -93,8 +97,16 @@ function getBasicUserId(req) {
   const user = db.prepare('SELECT * FROM users WHERE username = ?').get(decoded.slice(0, separator))
   return user && user.password === decoded.slice(separator + 1) ? user.id : undefined
 }
+/** Session en cours de l'appelant (cookie BANK_SESSION non expiré), sinon null. */
+function bankSessionOf(req) {
+  const id = readCookie(req, SESSION_COOKIE)
+  const session = id && bankSessions.get(id)
+  return session && session.expiresAt > Date.now() ? session : null
+}
 /** Identifie l'appelant par l'un des modes acceptés ; null si aucun n'est valide. */
 function authenticate(req) {
+  const session = bankSessionOf(req)
+  if (session) return { userId: session.userId, method: 'session' }
   const token = getBearerToken(req)
   if (token && tokens.get(token)) return { userId: tokens.get(token), method: 'bearer' }
   const apiKey = req.headers['x-api-key'] || req.query.api_key
@@ -103,11 +115,21 @@ function authenticate(req) {
   if (basicUserId) return { userId: basicUserId, method: 'basic' }
   return null
 }
-const AUTH_REQUIRED_ERROR = 'Authentification requise : Bearer, X-API-Key (ou ?api_key=) ou Basic.'
+const AUTH_REQUIRED_ERROR = 'Authentification requise : Bearer, X-API-Key (ou ?api_key=), Basic ou cookie de session BANK_SESSION.'
+/**
+ * Refus d'un appelant non authentifié : 401, ou, avec SESSION_EXPIRED=redirect, 302 vers la page de connexion quand il
+ * envoie un cookie de session expiré ou inconnu (comme Spring Security).
+ */
+function rejectUnauthenticated(req, res, body = { success: false, error: AUTH_REQUIRED_ERROR }) {
+  if (sessionConfig.expired === 'redirect' && readCookie(req, SESSION_COOKIE)) {
+    return res.redirect(302, LOGIN_PAGE)
+  }
+  return res.status(401).json(body)
+}
 function requireAuth(req, res) {
   const auth = authenticate(req)
   if (!auth) {
-    res.status(401).json({ success: false, error: AUTH_REQUIRED_ERROR })
+    rejectUnauthenticated(req, res)
     return null
   }
   return auth.userId
@@ -171,10 +193,10 @@ const CSRF_EXEMPT = new Set(['/api/auth/login', '/api/reset', '/api/admin/reset'
 const CSRF_WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 const csrfSessions = new Map() // cookie CSRF_SESSION (mode session) ou identifiants (mode login) -> { token, uses, expiresAt }
 
-/** Clé du jeton de l'appelant : son cookie de session, ou ses identifiants (jamais journalisés). */
+/** Clé du jeton de l'appelant : son cookie de session, ou ses identifiants (jamais journalisés) ou sa session BANK_SESSION. */
 function csrfKey(req) {
   if (csrfConfig.mode === 'session') return readCookie(req, 'CSRF_SESSION')
-  const credential = req.headers['authorization'] || req.headers['x-api-key']
+  const credential = req.headers['authorization'] || req.headers['x-api-key'] || (bankSessionOf(req) && readCookie(req, SESSION_COOKIE))
   return credential ? `auth:${createHash('sha256').update(String(credential)).digest('hex')}` : null
 }
 
@@ -227,6 +249,86 @@ app.use((req, res, next) => {
 })
 
 // ============================================================
+// Connexion par cookie de session — mode Session de LoadPilot (chaque utilisateur virtuel a sa session).
+//   GET  /session/login    page de connexion (formulaire HTML) ; cible des redirections (SESSION_EXPIRED=redirect).
+//   POST /session/login    identifiants en formulaire (username, password) ou en JSON :
+//                            formulaire : 302 vers /session/home (réussite) ou /session/login?error (refus) ;
+//                            JSON       : 200 {success, user} ou 401.
+//                          Réussite : cookie BANK_SESSION (HttpOnly), valable SESSION_TTL_SECONDS depuis la connexion.
+//                          CSRF_LOGIN : jeton X-CSRF-Token exigé (GET /api/csrf, CSRF_MODE=session), puis changé.
+//   GET  /session/home     page d'accueil d'un agent connecté (sinon 401 ou redirection, comme les routes /api/*).
+//   POST /session/logout   fin de la session : 302 vers /session/login?logout (formulaire) ou 200 (JSON).
+// Le cookie BANK_SESSION est accepté par toutes les routes protégées (/api/*, /demo/*), comme les autres modes.
+// Sessions en mémoire, nombre plafonné ; oubliées par /api/reset et /api/admin/reset.
+// ============================================================
+const SESSION_COOKIE = 'BANK_SESSION'
+const LOGIN_PAGE = '/session/login'
+const bankSessions = new Map() // id de session -> { userId, expiresAt }
+
+const wantsJson = (req) => req.is('application/json') === 'application/json'
+
+app.get('/session/login', (req, res) => {
+  const notice = 'error' in req.query ? '<p role="alert">Identifiants invalides.</p>'
+    : 'logout' in req.query ? '<p>Vous êtes déconnecté.</p>' : ''
+  res.status(200).type('html').send(`<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Connexion — Banking Test API</title></head>
+<body>
+  <h1>Connexion agent</h1>
+  ${notice}
+  <form method="post" action="/session/login">
+    <label>Utilisateur <input type="text" name="username"></label>
+    <label>Mot de passe <input type="password" name="password"></label>
+    <button type="submit">Se connecter</button>
+  </form>
+</body>
+</html>`)
+})
+
+app.post('/session/login', express.urlencoded({ extended: false }), async (req, res) => {
+  await simulateLatency(req)
+  const json = wantsJson(req)
+  // Connexion protégée par CSRF : jeton de la session anonyme (cookie CSRF_SESSION), oublié ensuite.
+  if (sessionConfig.csrfLogin) {
+    const key = readCookie(req, 'CSRF_SESSION')
+    const entry = key && csrfSessions.get(key)
+    const received = req.headers['x-csrf-token']
+    if (!entry || entry.expiresAt <= Date.now() || !received || received !== entry.token) {
+      return res.status(403).json({ success: false, error: 'Connexion refusée : jeton CSRF absent ou invalide (en-tête X-CSRF-Token, GET /api/csrf).' })
+    }
+    csrfSessions.delete(key)
+  }
+  const { username, password } = req.body || {}
+  const user = username && db.prepare('SELECT * FROM users WHERE username = ?').get(String(username))
+  if (!user || user.password !== password) {
+    return json
+      ? res.status(401).json({ success: false, error: 'Identifiants invalides.' })
+      : res.redirect(302, `${LOGIN_PAGE}?error`)
+  }
+  const id = demoId()
+  demoRemember(bankSessions, id, { userId: user.id, expiresAt: Date.now() + sessionConfig.ttlSeconds * 1000 })
+  res.cookie(SESSION_COOKIE, id, { path: '/', httpOnly: true, sameSite: 'lax', maxAge: sessionConfig.ttlSeconds * 1000 })
+  return json
+    ? res.status(200).json({ success: true, user: { id: user.id, role: user.role } })
+    : res.redirect(302, '/session/home')
+})
+
+app.get('/session/home', (req, res) => {
+  const userId = requireAuth(req, res)
+  if (!userId) return
+  res.status(200).type('html').send(`<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Accueil — Banking Test API</title></head>
+<body><h1>Bienvenue, agent ${escapeHtml(userId)}</h1><p>Compte géré : ${escapeHtml(agentAccountFor(userId))}</p></body></html>`)
+})
+
+app.post('/session/logout', (req, res) => {
+  const id = readCookie(req, SESSION_COOKIE)
+  if (id) bankSessions.delete(id)
+  res.clearCookie(SESSION_COOKIE, { path: '/' })
+  return wantsJson(req) ? res.status(200).json({ success: true }) : res.redirect(302, `${LOGIN_PAGE}?logout`)
+})
+
+// ============================================================
 // GET /health
 // ============================================================
 app.get('/health', (_req, res) => {
@@ -264,7 +366,7 @@ app.get('/', (_req, res) => {
 app.get('/api/auth/verify', (req, res) => {
   const auth = authenticate(req)
   if (!auth) {
-    return res.status(401).json({ authenticated: false, error: AUTH_REQUIRED_ERROR })
+    return rejectUnauthenticated(req, res, { authenticated: false, error: AUTH_REQUIRED_ERROR })
   }
   res.status(200).json({ authenticated: true, method: auth.method })
 })
@@ -750,10 +852,11 @@ app.post('/demo/transfer-form', express.urlencoded({ extended: false }), async (
   res.status(200).json({ success: true, status: 'accepted', reference: `DEMO-${demoId(4).toUpperCase()}`, account, amount: value })
 })
 
-/** Oublie les sessions en mémoire (connexions sauf le jeton fixe, /demo, CSRF) ; renvoie leur nombre. */
+/** Oublie les sessions en mémoire (connexions sauf le jeton fixe, cookies de session, /demo, CSRF) ; renvoie leur nombre. */
 function clearSessions() {
-  const cleared = tokens.size - 1 + demoSessions.size + demoFormTokens.size + csrfSessions.size
+  const cleared = tokens.size - 1 + bankSessions.size + demoSessions.size + demoFormTokens.size + csrfSessions.size
   for (const token of tokens.keys()) if (token !== STATIC_TOKEN) tokens.delete(token)
+  bankSessions.clear()
   demoSessions.clear()
   demoFormTokens.clear()
   csrfSessions.clear()
@@ -838,6 +941,12 @@ app.listen(PORT, () => {
     ? 'Protection CSRF : désactivée (CSRF_MODE non défini)'
     : `Protection CSRF : mode ${csrfConfig.mode}, jeton par GET /api/csrf`
       + (csrfConfig.maxUses ? `, refusé après ${csrfConfig.maxUses} écriture(s) (CSRF_MAX_USES)` : ''))
+  console.log(`Sessions (POST /session/login) : ${sessionConfig.ttlSeconds} s depuis la connexion (SESSION_TTL_SECONDS), `
+    + `session expirée → ${sessionConfig.expired === 'redirect' ? 'redirection vers /session/login' : '401'} (SESSION_EXPIRED)`
+    + (sessionConfig.csrfLogin ? ', connexion protégée par CSRF (CSRF_LOGIN)' : ''))
+  if (sessionConfig.csrfLogin && csrfConfig.mode !== 'session') {
+    console.warn('[config] CSRF_LOGIN suppose CSRF_MODE=session (jeton de la session anonyme) : toute connexion par session sera refusée.')
+  }
   const resetState = IS_PRODUCTION ? 'interdite (NODE_ENV=production)'
     : ADMIN_RESET_KEY ? 'activée (en-tête X-Admin-Key)' : 'désactivée (ADMIN_RESET_KEY non définie)'
   console.log(`Remise à zéro POST /api/admin/reset : ${resetState}`)

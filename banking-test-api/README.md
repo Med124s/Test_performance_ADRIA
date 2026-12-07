@@ -94,6 +94,46 @@ Une variable `$env:` reste définie dans le terminal PowerShell jusqu'à sa ferm
 
 Vérifié avec le moteur de LoadPilot (3 utilisateurs virtuels, 2 itérations) : en `session` avec `CSRF_MAX_USES=3` et 4 écritures par itération, 12 récupérations du jeton et 6 renouvellements après un 403, aucune erreur ; en `login` avec la portée partagée, une seule récupération pour tout le test ; sans protection côté LoadPilot, chaque écriture est refusée en 403.
 
+### Connexion par cookie de session (démo du mode Session de LoadPilot)
+
+Toujours disponible, sans réglage : `POST /session/login` ouvre une session et pose le cookie `BANK_SESSION` (`HttpOnly`), accepté ensuite par toutes les routes protégées (`/api/*`, `/demo/*`), comme les autres modes d'authentification.
+
+- Identifiants en **formulaire** (`username`, `password`, `application/x-www-form-urlencoded`) : `302` vers `/session/home` si la connexion réussit, `302` vers `/session/login?error` sinon, comme un formulaire de connexion Spring Security.
+- Identifiants en **JSON** (`{"username": …, "password": …}`) : `200` ou `401`.
+- `GET /session/login` est la page de connexion (formulaire HTML) ; `POST /session/logout` ferme la session (`302` vers `/session/login?logout`, ou `200` en JSON).
+
+| Variable | Rôle | Défaut |
+|---|---|---|
+| `SESSION_TTL_SECONDS` | Durée de vie d'une session **depuis la connexion**, même si elle sert sans arrêt (une petite valeur montre les reconnexions de LoadPilot pendant un test) | `1800` |
+| `SESSION_EXPIRED` | Réponse à une requête dont le cookie de session est expiré ou inconnu : `401`, ou `redirect` = `302` vers `/session/login` (comme Spring Security). Sans aucun identifiant, la réponse reste `401` | `401` |
+| `CSRF_LOGIN` | `1` : la connexion exige le jeton CSRF (en-tête `X-CSRF-Token`, obtenu sans être connecté par `GET /api/csrf`), puis le jeton change à la connexion. Suppose `CSRF_MODE=session` (avertissement au démarrage sinon) | non défini = non |
+
+Les réglages appliqués sont affichés au démarrage (ligne « Sessions (POST /session/login) »). Réglages côté LoadPilot (application, onglet Authentification, type **Session**) :
+
+| Champ | Valeur |
+|---|---|
+| Endpoint de connexion | `/session/login` |
+| Envoyer les identifiants en | Formulaire |
+| Champs du formulaire | `{"username": "${username}", "password": "${password}"}` avec un CSV d'identifiants en « une ligne par utilisateur virtuel » (ex : `docs/samples/users-login.csv`), ou des identifiants fixes (`agent001` / `test123`) |
+| Cookie de session | `BANK_SESSION` |
+| Page de connexion | vide (= `/session/login`) |
+| Endpoint de vérification | `/api/auth/verify` (le test de connexion exige des identifiants fixes, sans variable) |
+
+Avec `CSRF_LOGIN=1`, ajouter la protection CSRF de l'application : endpoint `/api/csrf`, jeton lu dans l'en-tête `X-CSRF-Token`, envoyé dans `X-CSRF-Token`, portée par utilisateur virtuel, case **« Envoyer aussi le jeton à la connexion »** cochée.
+
+```powershell
+# Sessions de 20 s, expiration signalée par une redirection vers la page de connexion, sans erreur aléatoire
+$env:SESSION_TTL_SECONDS = '20'; $env:SESSION_EXPIRED = 'redirect'; $env:ERROR_RATE = '0'; npm start
+
+# Connexion protégée par CSRF (jeton de la session anonyme, changé à la connexion), sans erreur aléatoire
+Remove-Item Env:CSRF_MAX_USES -ErrorAction SilentlyContinue; $env:CSRF_MODE = 'session'; $env:CSRF_LOGIN = '1'; $env:ERROR_RATE = '0'; npm start
+
+# Revenir au comportement par défaut
+Remove-Item Env:SESSION_TTL_SECONDS, Env:SESSION_EXPIRED, Env:CSRF_LOGIN, Env:CSRF_MODE, Env:ERROR_RATE -ErrorAction SilentlyContinue; npm start
+```
+
+Vérifié avec le moteur de LoadPilot (3 utilisateurs virtuels de `users-login.csv`, un solde et un versement par itération) : sans réglage, 4 connexions (dont la connexion d'essai) pour 2 itérations, aucune erreur ; avec des sessions de 2 s et `SESSION_EXPIRED=redirect` (pause de 0,7 s par étape, 3 itérations), 6 reconnexions après redirection, aucune étape en échec ; avec `CSRF_MODE=session` et `CSRF_LOGIN=1`, 4 connexions et 10 récupérations du jeton (une avant chaque connexion, puis une par itération pour le versement), aucune erreur.
+
 ## Routes
 
 | Méthode | Route | Authentification |
@@ -101,8 +141,12 @@ Vérifié avec le moteur de LoadPilot (3 utilisateurs virtuels, 2 itérations) :
 | GET | `/`, `/health` | Non |
 | GET | `/metrics` | Non : métriques Prometheus du processus Node (CPU, mémoire), lues par le monitoring de LoadPilot |
 | POST | `/api/auth/login` | Non (renvoie un jeton) |
+| GET | `/session/login` | Non : page de connexion (formulaire HTML) |
+| POST | `/session/login` | Non : ouvre une session, cookie `BANK_SESSION` (voir « Connexion par cookie de session ») |
+| GET | `/session/home` | Oui : page d'accueil de l'agent connecté |
+| POST | `/session/logout` | Non : ferme la session de l'appelant |
 | GET | `/api/csrf` | Selon `CSRF_MODE` : jeton CSRF (404 si désactivée, authentification exigée en mode `login`) |
-| GET | `/api/auth/verify` | Oui : renvoie `{"authenticated":true,"method":"bearer\|api_key\|basic"}`, ou 401. Sans latence ni erreur aléatoire |
+| GET | `/api/auth/verify` | Oui : renvoie `{"authenticated":true,"method":"session\|bearer\|api_key\|basic"}`, ou 401 (ou 302 avec `SESSION_EXPIRED=redirect` et un cookie de session expiré). Sans latence ni erreur aléatoire |
 | GET | `/api/account/balance`, `/api/agent/history` | Oui |
 | POST | `/api/transfers/national`, `/api/transfers/international` | Oui |
 | PUT / PATCH / DELETE | `/api/transfers/:id` | Oui |
@@ -114,7 +158,7 @@ Vérifié avec le moteur de LoadPilot (3 utilisateurs virtuels, 2 itérations) :
 
 ## Repartir d'un état propre (`POST /api/reset`)
 
-Sans clé ni configuration : vide toute la base, la repeuple avec les [données de démo](#données-de-démo), toujours identiques, et oublie les sessions en mémoire (jetons de connexion, sessions `/demo` et CSRF). Le jeton fixe `TEST-TOKEN-123` reste valide. Environ 25 ms, en une transaction.
+Sans clé ni configuration : vide toute la base, la repeuple avec les [données de démo](#données-de-démo), toujours identiques, et oublie les sessions en mémoire (jetons de connexion, sessions `BANK_SESSION`, sessions `/demo` et CSRF). Le jeton fixe `TEST-TOKEN-123` reste valide. Environ 25 ms, en une transaction.
 
 ```powershell
 Invoke-RestMethod -Method Post http://localhost:8888/api/reset
