@@ -1,7 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import CsrfFields from './CsrfFields'
-import { CsrfForm, EMPTY_CSRF_FORM, authHeaderOf, csrfFormFromResponse, csrfFormToRequest, validateCsrfForm } from './csrfModel'
+import {
+  CsrfForm, EMPTY_CSRF_FORM, SHARED_WITH_SESSION_MESSAGE, authHeaderOf, csrfFormFromResponse, csrfFormToRequest, validateCsrfForm,
+} from './csrfModel'
 
 const enabled = (patch: Partial<CsrfForm> = {}): CsrfForm => ({ ...EMPTY_CSRF_FORM, enabled: true, fetchPath: '/api/csrf', ...patch })
 const NO_AUTH = { type: 'NONE' as const, apiKeyLocation: 'HEADER' as const, apiKeyName: '', tokenHeaderName: '' }
@@ -19,8 +21,8 @@ describe('Protection CSRF : modèle', () => {
     const saved = { enabled: true, fetchPath: '/api/csrf', tokenSource: 'COOKIE' as const, tokenLocation: 'XSRF-TOKEN', headerName: 'X-XSRF-TOKEN',
       methods: 'ALL' as const, scope: 'VIRTUAL_USER' as const }
     const form = csrfFormFromResponse(saved)
-    expect(form).toEqual({ ...saved })
-    expect(csrfFormToRequest({ ...form, fetchPath: ' /api/csrf ', headerName: ' ' })).toEqual({ ...saved, headerName: null })
+    expect(form).toEqual({ ...saved, login: false })
+    expect(csrfFormToRequest({ ...form, fetchPath: ' /api/csrf ', headerName: ' ' })).toEqual({ ...saved, headerName: null, login: false })
     // Désactivée côté serveur : formulaire par défaut.
     expect(csrfFormFromResponse({ ...saved, enabled: false })).toEqual(EMPTY_CSRF_FORM)
   })
@@ -61,7 +63,7 @@ describe('Protection CSRF : modèle', () => {
 })
 
 describe('Protection CSRF : formulaire', () => {
-  const renderFields = (value: CsrfForm, onChange = vi.fn(), authType: 'NONE' | 'LOGIN_TOKEN' = 'NONE') => {
+  const renderFields = (value: CsrfForm, onChange = vi.fn(), authType: 'NONE' | 'LOGIN_TOKEN' | 'SESSION_LOGIN' = 'NONE') => {
     render(<CsrfFields value={value} onChange={onChange} errors={validateCsrfForm(value, { ...NO_AUTH, type: authType })} showErrors
       authType={authType} baseUrl="http://localhost:8888/" />)
     return onChange
@@ -96,5 +98,39 @@ describe('Protection CSRF : formulaire', () => {
   it('portée partagée sans Connexion auto : message du serveur', () => {
     renderFields(enabled({ scope: 'SHARED' }))
     expect(screen.getByText(/suit la session de la Connexion auto/)).toBeInTheDocument()
+  })
+
+  it('mode Session : case « Envoyer aussi le jeton à la connexion », absente dans les autres modes', () => {
+    renderFields(enabled())
+    expect(screen.queryByLabelText(/Envoyer aussi le jeton à la connexion/)).toBeNull()
+    cleanup()
+    const onChange = renderFields(enabled(), vi.fn(), 'SESSION_LOGIN')
+    fireEvent.click(screen.getByLabelText(/Envoyer aussi le jeton à la connexion/))
+    expect(onChange).toHaveBeenLastCalledWith(enabled({ login: true }))
+    cleanup()
+    renderFields(enabled({ login: true }), vi.fn(), 'SESSION_LOGIN')
+    expect(screen.getByTestId('csrf-preview').textContent).toContain(', connexion comprise (jeton récupéré juste avant)')
+  })
+
+  it('mode Session : portée partagée refusée avec un message propre', () => {
+    renderFields(enabled({ scope: 'SHARED' }), vi.fn(), 'SESSION_LOGIN')
+    expect(screen.getByText(SHARED_WITH_SESSION_MESSAGE)).toBeInTheDocument()
+  })
+})
+
+describe('Protection CSRF : connexion protégée (mode Session)', () => {
+  it('relue depuis le serveur, envoyée seulement en mode Session', () => {
+    const saved = { enabled: true, fetchPath: '/csrf', tokenSource: 'HEADER' as const, tokenLocation: 'X-CSRF-TOKEN', headerName: 'X-CSRF-TOKEN',
+      methods: 'WRITES' as const, scope: 'VIRTUAL_USER' as const, login: true }
+    const form = csrfFormFromResponse(saved)
+    expect(form.login).toBe(true)
+    expect(csrfFormToRequest(form, 'SESSION_LOGIN').login).toBe(true)
+    expect(csrfFormToRequest(form, 'LOGIN_TOKEN').login).toBe(false)
+    expect(csrfFormToRequest(form).login).toBe(false)
+  })
+
+  it('portée partagée en mode Session : même message que le serveur', () => {
+    expect(validateCsrfForm(enabled({ scope: 'SHARED' }), { ...NO_AUTH, type: 'SESSION_LOGIN' }).scope).toBe(SHARED_WITH_SESSION_MESSAGE)
+    expect(validateCsrfForm(enabled(), { ...NO_AUTH, type: 'SESSION_LOGIN' })).toEqual({})
   })
 })

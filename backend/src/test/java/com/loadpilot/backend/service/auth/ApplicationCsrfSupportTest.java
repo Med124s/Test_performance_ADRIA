@@ -47,7 +47,7 @@ class ApplicationCsrfSupportTest {
         support.apply(null, app, true);
 
         assertThat(ApplicationCsrfSupport.enabled(app)).isFalse();
-        assertThat(support.toResponse(app)).isEqualTo(new ApplicationCsrfResponse(false, null, null, null, null, null, null));
+        assertThat(support.toResponse(app)).isEqualTo(new ApplicationCsrfResponse(false, null, null, null, null, null, null, false));
     }
 
     @Test
@@ -158,5 +158,61 @@ class ApplicationCsrfSupportTest {
         assertThat(app.getCsrfHeaderName()).isNull();
         assertThat(app.getCsrfMethods()).isNull();
         assertThat(app.getCsrfScope()).isNull();
+    }
+
+    // ---- Mode Session ----
+
+    private Application sessionApp() {
+        Application app = app();
+        authSupport.apply(new ApplicationAuthRequest(ApplicationAuthType.SESSION_LOGIN, null, null, null, null, null, null, "/login",
+                "{\"username\":\"agent\"}", null, null, null, null, null, null, null, null, null), app, true);
+        return app;
+    }
+
+    private static ApplicationCsrfRequest withLogin(CsrfScope scope) {
+        return new ApplicationCsrfRequest(true, "/csrf", CsrfTokenSource.HEADER, "X-CSRF-TOKEN", "X-CSRF-TOKEN", null, scope, true);
+    }
+
+    @Test
+    void protectedLogin_storedReturnedAndCopied_inSessionMode() {
+        Application app = sessionApp();
+
+        support.apply(withLogin(null), app, true);
+
+        assertThat(app.getCsrfLogin()).isTrue();
+        assertThat(support.toResponse(app).login()).isTrue();
+        assertThat(ApplicationCsrfSupport.specOf(app).login()).isTrue();
+        assertThat(authSupport.toSpec(app).csrf().login()).isTrue();
+    }
+
+    @Test
+    void protectedLogin_refusedOutsideSessionMode_checkedAgainWhenTheAuthenticationChanges() {
+        refused(withLogin(null), app(), ApplicationCsrfSupport.LOGIN_WITHOUT_SESSION_MESSAGE);
+        refused(withLogin(null), loginApp(), ApplicationCsrfSupport.LOGIN_WITHOUT_SESSION_MESSAGE);
+
+        Application app = sessionApp();
+        support.apply(withLogin(null), app, true);
+        authSupport.apply(new ApplicationAuthRequest(ApplicationAuthType.NONE, null, null, null, null, null, null, null, null, null, null,
+                null), app, false);
+        assertThatThrownBy(() -> support.apply(null, app, false)).hasMessage(ApplicationCsrfSupport.LOGIN_WITHOUT_SESSION_MESSAGE);
+    }
+
+    @Test
+    void sessionMode_sharedScopeRefused_withItsOwnMessage() {
+        refused(withLogin(CsrfScope.SHARED), sessionApp(), ApplicationCsrfSupport.SHARED_WITH_SESSION_MESSAGE);
+        refused(csrf("/csrf", CsrfTokenSource.HEADER, "X-CSRF-TOKEN", null, CsrfScope.SHARED), sessionApp(),
+                ApplicationCsrfSupport.SHARED_WITH_SESSION_MESSAGE);
+    }
+
+    @Test
+    void protectedLogin_offByDefault_andClearedWhenDisabled() {
+        Application app = sessionApp();
+        support.apply(csrf("/csrf", CsrfTokenSource.HEADER, "X-CSRF-TOKEN", null, null), app, true);
+        assertThat(app.getCsrfLogin()).isNull();
+        assertThat(ApplicationCsrfSupport.specOf(app).login()).isFalse();
+
+        support.apply(withLogin(null), app, false);
+        support.apply(new ApplicationCsrfRequest(false, null, null, null, null, null, null), app, false);
+        assertThat(app.getCsrfLogin()).isNull();
     }
 }

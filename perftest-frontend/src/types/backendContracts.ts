@@ -226,6 +226,8 @@ export interface BackendCsrfRequest {
   headerName?: string | null
   methods?: BackendCsrfMethods
   scope?: BackendCsrfScope
+  /** Mode Session : jeton aussi récupéré avant la connexion et envoyé avec elle. */
+  login?: boolean | null
 }
 
 /** Aucun secret : chemins et noms seulement ; champs null si désactivée. */
@@ -237,6 +239,8 @@ export interface BackendCsrfResponse {
   headerName: string | null
   methods: BackendCsrfMethods | null
   scope: BackendCsrfScope | null
+  /** Mode Session : jeton aussi envoyé à la connexion. */
+  login?: boolean
 }
 
 /** Proxy pour joindre l'application : du serveur (défaut), aucun, ou propre à l'application. */

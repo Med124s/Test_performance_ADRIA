@@ -1,4 +1,6 @@
-import { BackendCsrfMethods, BackendCsrfRequest, BackendCsrfResponse, BackendCsrfScope, BackendCsrfTokenSource } from '../../types/backendContracts'
+import {
+  BackendApplicationAuthType, BackendCsrfMethods, BackendCsrfRequest, BackendCsrfResponse, BackendCsrfScope, BackendCsrfTokenSource,
+} from '../../types/backendContracts'
 import { htmlCaptureProblem } from '../../utils/htmlCapture'
 import { AuthForm } from '../application-auth/ApplicationAuthFields'
 
@@ -14,6 +16,8 @@ export interface CsrfForm {
   headerName: string
   methods: BackendCsrfMethods
   scope: BackendCsrfScope
+  /** Mode Session : jeton aussi récupéré avant la connexion de chaque utilisateur virtuel et envoyé avec elle. */
+  login: boolean
 }
 
 export const DEFAULT_CSRF_HEADER = 'X-CSRF-Token'
@@ -28,7 +32,7 @@ export const DEFAULT_LOCATION: Record<BackendCsrfTokenSource, string> = {
 
 export const EMPTY_CSRF_FORM: CsrfForm = {
   enabled: false, fetchPath: '', tokenSource: 'HEADER', tokenLocation: DEFAULT_LOCATION.HEADER, headerName: DEFAULT_CSRF_HEADER,
-  methods: 'WRITES', scope: 'VIRTUAL_USER',
+  methods: 'WRITES', scope: 'VIRTUAL_USER', login: false,
 }
 
 export const CSRF_SOURCE_LABELS: Record<BackendCsrfTokenSource, string> = {
@@ -59,10 +63,12 @@ export function csrfFormFromResponse(c: BackendCsrfResponse | undefined | null):
     headerName: c.headerName ?? DEFAULT_CSRF_HEADER,
     methods: c.methods ?? 'WRITES',
     scope: c.scope ?? 'VIRTUAL_USER',
+    login: !!c.login,
   }
 }
 
-export function csrfFormToRequest(f: CsrfForm): BackendCsrfRequest {
+/** Requête ; la connexion protégée n'est envoyée qu'en mode Session (case masquée dans les autres modes). */
+export function csrfFormToRequest(f: CsrfForm, authType?: BackendApplicationAuthType): BackendCsrfRequest {
   if (!f.enabled) return { enabled: false }
   return {
     enabled: true,
@@ -72,6 +78,7 @@ export function csrfFormToRequest(f: CsrfForm): BackendCsrfRequest {
     headerName: f.headerName.trim() || null,
     methods: f.methods,
     scope: f.scope,
+    login: f.login && authType === 'SESSION_LOGIN',
   }
 }
 
@@ -85,6 +92,9 @@ export function csrfLocationLabel(source: BackendCsrfTokenSource, location: stri
     case 'HTML': return `la page HTML ${where}`
   }
 }
+
+export const SHARED_WITH_SESSION_MESSAGE = 'En mode Session, chaque utilisateur virtuel a sa propre session : '
+  + 'choisissez la portée « par utilisateur virtuel » pour le jeton CSRF.'
 
 export type CsrfErrors = Partial<Record<'fetchPath' | 'tokenLocation' | 'headerName' | 'scope', string>>
 
@@ -160,6 +170,8 @@ export function validateCsrfForm(f: CsrfForm, auth: Pick<AuthForm, 'type' | 'api
   if (f.scope === 'SHARED' && f.tokenSource === 'COOKIE') {
     errors.scope = 'Un jeton CSRF lu dans un cookie suit les cookies de chaque utilisateur virtuel : '
       + 'choisissez la portée « par utilisateur virtuel ».'
+  } else if (f.scope === 'SHARED' && auth.type === 'SESSION_LOGIN') {
+    errors.scope = SHARED_WITH_SESSION_MESSAGE
   } else if (f.scope === 'SHARED' && auth.type !== 'LOGIN_TOKEN') {
     errors.scope = 'La portée « partagée » du jeton CSRF suit la session de la Connexion auto : choisissez la Connexion auto comme '
       + 'authentification, ou la portée « par utilisateur virtuel ».'

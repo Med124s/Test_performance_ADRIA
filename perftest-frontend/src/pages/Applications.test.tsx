@@ -401,7 +401,7 @@ describe('Applications — onglets de la modale', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Par utilisateur virtuel' }))
     fireEvent.click(screen.getByRole('button', { name: /Enregistrer et tester/ }))
     await screen.findByText('Application joignable (HTTP 200).', { selector: '.aa-result-message' }, { timeout: 3000 })
-    expect(api.update.mock.calls[0][1].csrf).toEqual(csrf)
+    expect(api.update.mock.calls[0][1].csrf).toEqual({ ...csrf, login: false })
   }, 10000)
 
   it('consultation : protection CSRF résumée, ou « Désactivée »', async () => {

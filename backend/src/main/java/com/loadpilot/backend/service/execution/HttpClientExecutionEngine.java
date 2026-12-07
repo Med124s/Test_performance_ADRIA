@@ -131,17 +131,19 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
             secrets.addAll(StepTestRunner.resolvedSecrets(resolvedAuth));
             recorder.baseSecrets(secrets);
         }
-        // Mode Session : connexion propre a chaque utilisateur virtuel ; connexion d'essai (variables du premier) avant de
-        // les demarrer, pour ne rien lancer avec des identifiants refuses.
+        // Protection CSRF : jeton propre a chaque utilisateur virtuel, ou partage ; null = desactivee.
+        CsrfProtection csrf = CsrfProtection.of(auth, objectMapper, proxyAuthorization, timeoutSeconds);
+        // Mode Session : connexion propre a chaque utilisateur virtuel (jeton CSRF compris si la connexion le demande) ;
+        // connexion d'essai (variables du premier) avant de les demarrer, pour ne rien lancer avec des identifiants refuses.
         SessionLogin session = SessionLogin.of(auth, applicationBaseUrl, network, objectMapper, proxyAuthorization, timeoutSeconds,
-                sessionRetryCooldownNanos);
+                sessionRetryCooldownNanos, csrf);
         if (session != null) {
             VariableContext first = new VariableContext(sources.scenarioVariables(), null);
             first.startIteration(sources.firstRow());
             SessionLogin.Attempt probe = session.probe(first::get);
             if (!probe.ok()) {
                 return new ScenarioExecutionOutcome(List.of(), ExecutionStatus.FAILED, "Authentification : " + probe.error(),
-                        ResultSummary.of(List.of()), null, session.counters());
+                        ResultSummary.of(List.of()), csrf != null ? csrf.counters() : null, session.counters());
             }
         }
 
@@ -165,8 +167,6 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
         // Jeton partage, renouvele sur un 401 en "Connexion automatique".
         RenewableApplicationAuth sharedAuth = new RenewableApplicationAuth(auth, resolvedAuth, applicationBaseUrl, timeoutSeconds,
                 authenticator, recorder, network);
-        // Protection CSRF : jeton propre a chaque utilisateur virtuel, ou partage ; null = desactivee.
-        CsrfProtection csrf = CsrfProtection.of(auth, objectMapper, proxyAuthorization, timeoutSeconds);
 
         // Resultats de chaque utilisateur virtuel, recuperables meme apres une annulation ; en mode stress,
         // des utilisateurs virtuels s'ajoutent pendant le test.

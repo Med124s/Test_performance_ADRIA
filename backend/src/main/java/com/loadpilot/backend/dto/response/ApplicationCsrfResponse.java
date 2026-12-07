@@ -12,6 +12,8 @@ public record ApplicationCsrfResponse(
         String tokenLocation,
         String headerName,
         CsrfMethods methods,
-        CsrfScope scope
+        CsrfScope scope,
+        /** Mode Session : jeton aussi envoye a la connexion. */
+        boolean login
 ) {
 }

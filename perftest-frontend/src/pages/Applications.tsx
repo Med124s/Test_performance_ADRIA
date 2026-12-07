@@ -473,7 +473,7 @@ function Applications() {
     auth: authFormToRequest(authForm),
     monitoring: monitoringFormToRequest(monitoringForm),
     network: networkFormToRequest(networkForm),
-    csrf: csrfFormToRequest(csrfForm),
+    csrf: csrfFormToRequest(csrfForm, authForm.type),
   })
 
   /** « Tester et ajouter » (création) ou « Enregistrer et tester » (modification) : enregistrement puis test. */
@@ -930,7 +930,8 @@ function Applications() {
                         <i className="bi bi-shield-check text-success me-1"></i>En-tête {editingApp.csrf.headerName}
                         <span style={{ color: 'var(--pt-text-muted)' }}> — jeton lu dans {csrfLocationLabel(editingApp.csrf.tokenSource, editingApp.csrf.tokenLocation)} de GET {editingApp.csrf.fetchPath}
                           {editingApp.csrf.methods ? `, ${CSRF_METHODS_LABELS[editingApp.csrf.methods].toLowerCase()}` : ''}
-                          {editingApp.csrf.scope ? `, ${CSRF_SCOPE_LABELS[editingApp.csrf.scope].toLowerCase()}` : ''}</span>
+                          {editingApp.csrf.scope ? `, ${CSRF_SCOPE_LABELS[editingApp.csrf.scope].toLowerCase()}` : ''}
+                          {editingApp.csrf.login ? ', connexion comprise' : ''}</span>
                       </>
                     ) : (
                       <><i className="bi bi-shield me-1"></i>Désactivée</>

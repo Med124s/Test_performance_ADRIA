@@ -28,6 +28,10 @@ public class ApplicationCsrfSupport {
     private static final Set<String> RESERVED_HEADERS = Set.of("authorization", "proxy-authorization", "cookie", "set-cookie", "host",
             "content-length", "content-type", "transfer-encoding", "connection");
     private static final Pattern WHITESPACE = Pattern.compile("\\s");
+    static final String SHARED_WITH_SESSION_MESSAGE = "En mode Session, chaque utilisateur virtuel a sa propre session : "
+            + "choisissez la portée « par utilisateur virtuel » pour le jeton CSRF.";
+    static final String LOGIN_WITHOUT_SESSION_MESSAGE = "Le jeton CSRF n'est envoyé à la connexion qu'en mode Session : "
+            + "choisissez Session comme authentification, ou décochez « Envoyer aussi le jeton à la connexion ».";
 
     private final ApplicationAuthSupport authSupport;
 
@@ -42,7 +46,10 @@ public class ApplicationCsrfSupport {
     public void apply(ApplicationCsrfRequest request, Application application, boolean creating) {
         if (request == null) {
             if (creating) disable(application);
-            else if (enabled(application)) checkAgainstAuth(application.getCsrfScope(), application.getCsrfHeaderName(), application);
+            else if (enabled(application)) {
+                checkAgainstAuth(application.getCsrfScope(), application.getCsrfHeaderName(), Boolean.TRUE.equals(application.getCsrfLogin()),
+                        application);
+            }
             return;
         }
         if (!request.enabled()) {
@@ -83,7 +90,8 @@ public class ApplicationCsrfSupport {
             throw new LoadConfigurationException("Un jeton CSRF lu dans un cookie suit les cookies de chaque utilisateur virtuel : "
                     + "choisissez la portée « par utilisateur virtuel ».");
         }
-        checkAgainstAuth(scope, headerName, application);
+        boolean login = Boolean.TRUE.equals(request.login());
+        checkAgainstAuth(scope, headerName, login, application);
 
         application.setCsrfFetchPath(fetchPath);
         application.setCsrfTokenSource(source);
@@ -91,14 +99,15 @@ public class ApplicationCsrfSupport {
         application.setCsrfHeaderName(headerName);
         application.setCsrfMethods(request.methods() != null ? request.methods() : CsrfMethods.WRITES);
         application.setCsrfScope(scope);
+        application.setCsrfLogin(login ? Boolean.TRUE : null);
     }
 
     @Named("applicationCsrfResponse")
     public ApplicationCsrfResponse toResponse(Application application) {
-        if (!enabled(application)) return new ApplicationCsrfResponse(false, null, null, null, null, null, null);
+        if (!enabled(application)) return new ApplicationCsrfResponse(false, null, null, null, null, null, null, false);
         return new ApplicationCsrfResponse(true, application.getCsrfFetchPath(), application.getCsrfTokenSource(),
                 application.getCsrfTokenLocation(), application.getCsrfHeaderName(), application.getCsrfMethods(),
-                application.getCsrfScope());
+                application.getCsrfScope(), Boolean.TRUE.equals(application.getCsrfLogin()));
     }
 
     /** Protection a appliquer aux requetes ; null si desactivee. */
@@ -109,7 +118,8 @@ public class ApplicationCsrfSupport {
                 application.getCsrfTokenLocation(),
                 application.getCsrfHeaderName() != null ? application.getCsrfHeaderName() : DEFAULT_HEADER_NAME,
                 application.getCsrfMethods() != null ? application.getCsrfMethods() : CsrfMethods.WRITES,
-                application.getCsrfScope() != null ? application.getCsrfScope() : CsrfScope.VIRTUAL_USER);
+                application.getCsrfScope() != null ? application.getCsrfScope() : CsrfScope.VIRTUAL_USER,
+                Boolean.TRUE.equals(application.getCsrfLogin()));
     }
 
     public static boolean enabled(Application application) {
@@ -147,11 +157,20 @@ public class ApplicationCsrfSupport {
         }
     }
 
-    /** Portee partagee : seulement avec la Connexion auto ; l'en-tete du jeton ne doit pas etre celui de l'authentification. */
-    private void checkAgainstAuth(CsrfScope scope, String headerName, Application application) {
+    /**
+     * Portee partagee : seulement avec la Connexion auto ; connexion protegee : seulement en mode Session ; l'en-tete du
+     * jeton ne doit pas etre celui de l'authentification.
+     */
+    private void checkAgainstAuth(CsrfScope scope, String headerName, boolean login, Application application) {
+        if (scope == CsrfScope.SHARED && application.getAuthType() == ApplicationAuthType.SESSION_LOGIN) {
+            throw new LoadConfigurationException(SHARED_WITH_SESSION_MESSAGE);
+        }
         if (scope == CsrfScope.SHARED && application.getAuthType() != ApplicationAuthType.LOGIN_TOKEN) {
             throw new LoadConfigurationException("La portée « partagée » du jeton CSRF suit la session de la Connexion auto : "
                     + "choisissez la Connexion auto comme authentification, ou la portée « par utilisateur virtuel ».");
+        }
+        if (login && application.getAuthType() != ApplicationAuthType.SESSION_LOGIN) {
+            throw new LoadConfigurationException(LOGIN_WITHOUT_SESSION_MESSAGE);
         }
         String authHeader = authSupport.authHeaderName(application);
         if (authHeader != null && headerName != null && authHeader.equalsIgnoreCase(headerName)) {
@@ -167,6 +186,7 @@ public class ApplicationCsrfSupport {
         application.setCsrfHeaderName(null);
         application.setCsrfMethods(null);
         application.setCsrfScope(null);
+        application.setCsrfLogin(null);
     }
 
     private static String trim(String value) {

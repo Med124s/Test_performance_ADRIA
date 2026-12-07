@@ -161,6 +161,10 @@ public class Application {
     @Column(name = "csrf_scope")
     private com.loadpilot.backend.enums.CsrfScope csrfScope;
 
+    /** Mode Session : jeton aussi envoye a la connexion de chaque utilisateur virtuel ; null = non. */
+    @Column(name = "csrf_login")
+    private Boolean csrfLogin;
+
     /** Utilisateur qui a cree l'application. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by", nullable = false, updatable = false)

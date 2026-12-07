@@ -135,9 +135,20 @@ export default function CsrfFields({ value, onChange, errors, showErrors, authTy
           ) : (
             <div className="aa-hint">
               {SCOPE_HINTS[value.scope]}
-              {value.scope === 'SHARED' && authType !== 'LOGIN_TOKEN' && ' Elle exige la Connexion auto comme authentification.'}
+              {value.scope === 'SHARED' && authType !== 'LOGIN_TOKEN' && authType !== 'SESSION_LOGIN' && ' Elle exige la Connexion auto comme authentification.'}
               {value.scope === 'SHARED' && value.tokenSource === 'COOKIE' && ' Elle ne convient pas à un jeton lu dans un cookie.'}
               {' '}Requête refusée (403) avec le jeton : jeton récupéré de nouveau, requête rejouée une fois.
+            </div>
+          )}
+
+          {authType === 'SESSION_LOGIN' && (
+            <div className="form-check mt-2">
+              <input className="form-check-input" type="checkbox" id="csrf-login" checked={value.login}
+                onChange={(e) => set({ login: e.target.checked })} />
+              <label className="form-check-label" htmlFor="csrf-login" style={{ fontSize: '13px' }}>
+                Envoyer aussi le jeton à la connexion
+              </label>
+              <InfoTip text="Pour un formulaire de connexion protégé (Spring Security par défaut) : avant chaque connexion, l’utilisateur virtuel récupère un jeton avec ses cookies et l’envoie avec la connexion. L’endpoint du jeton doit répondre sans être connecté." />
             </div>
           )}
 
@@ -146,6 +157,7 @@ export default function CsrfFields({ value, onChange, errors, showErrors, authTy
             <span>
               Ajouté aux {value.methods === 'WRITES' ? 'écritures (POST, PUT, PATCH, DELETE)' : 'requêtes'} vers l’application :{' '}
               <code>{header}: &lt;jeton lu dans {csrfLocationLabel(value.tokenSource, value.tokenLocation)} de GET {fetchPath || '…'}&gt;</code>
+              {authType === 'SESSION_LOGIN' && value.login && ', connexion comprise (jeton récupéré juste avant)'}
             </span>
           </div>
         </div>

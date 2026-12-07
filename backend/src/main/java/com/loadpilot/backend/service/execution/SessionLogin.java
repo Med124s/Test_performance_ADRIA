@@ -50,7 +50,9 @@ public final class SessionLogin {
         /** Cookie de session attendu absent. */
         COOKIE_MISSING,
         /** Corps ou URL inutilisable, variable introuvable : aucune requete envoyee. */
-        CONFIGURATION
+        CONFIGURATION,
+        /** Connexion protegee par CSRF : jeton non obtenu avant la connexion (aucune requete de connexion envoyee). */
+        CSRF
     }
 
     /** Resultat d'une connexion : error null = session ouverte ; httpStatus de la reponse (null sans reponse). */
@@ -75,6 +77,8 @@ public final class SessionLogin {
     private final ProxyAuthorization proxyAuthorization;
     private final long timeoutSeconds;
     private final long retryCooldownNanos;
+    /** Protection CSRF de l'execution, si la connexion la porte aussi (CsrfSpec.login) ; sinon null. */
+    private final CsrfProtection loginCsrf;
     /** Page de connexion (redirection = session expiree) ; null si son chemin est invalide. */
     private final URI loginPage;
     private final AtomicLong logins = new AtomicLong();
@@ -82,8 +86,9 @@ public final class SessionLogin {
     private final AtomicLong renewals = new AtomicLong();
 
     SessionLogin(ApplicationAuthConfig config, String applicationBaseUrl, NetworkProfile network, ObjectMapper objectMapper,
-            ProxyAuthorization proxyAuthorization, long timeoutSeconds, long retryCooldownNanos) {
+            ProxyAuthorization proxyAuthorization, long timeoutSeconds, long retryCooldownNanos, CsrfProtection csrf) {
         this.config = config;
+        this.loginCsrf = csrf != null && csrf.spec().login() ? csrf : null;
         this.applicationBaseUrl = applicationBaseUrl;
         this.network = network == null ? NetworkProfile.inherit() : network;
         this.objectMapper = objectMapper;
@@ -100,17 +105,20 @@ public final class SessionLogin {
         this.loginPage = pageUri;
     }
 
-    /** Connexion du mode Session de l'application ; null dans les autres modes. */
+    /**
+     * Connexion du mode Session de l'application ; null dans les autres modes. "csrf" : protection CSRF de l'execution
+     * (null = desactivee), dont le jeton accompagne aussi la connexion si l'application le demande.
+     */
     static SessionLogin of(ApplicationAuthSpec spec, String applicationBaseUrl, NetworkProfile network, ObjectMapper objectMapper,
-            ProxyAuthorization proxyAuthorization, long timeoutSeconds) {
-        return of(spec, applicationBaseUrl, network, objectMapper, proxyAuthorization, timeoutSeconds, RETRY_COOLDOWN_NANOS);
+            ProxyAuthorization proxyAuthorization, long timeoutSeconds, CsrfProtection csrf) {
+        return of(spec, applicationBaseUrl, network, objectMapper, proxyAuthorization, timeoutSeconds, RETRY_COOLDOWN_NANOS, csrf);
     }
 
     static SessionLogin of(ApplicationAuthSpec spec, String applicationBaseUrl, NetworkProfile network, ObjectMapper objectMapper,
-            ProxyAuthorization proxyAuthorization, long timeoutSeconds, long retryCooldownNanos) {
+            ProxyAuthorization proxyAuthorization, long timeoutSeconds, long retryCooldownNanos, CsrfProtection csrf) {
         if (spec == null || spec.type() != ApplicationAuthType.SESSION_LOGIN) return null;
         return new SessionLogin(spec.config(), applicationBaseUrl, network, objectMapper, proxyAuthorization, timeoutSeconds,
-                retryCooldownNanos);
+                retryCooldownNanos, csrf);
     }
 
     Counters counters() {
@@ -136,24 +144,40 @@ public final class SessionLogin {
 
     /**
      * Connexion avec le client sans redirection "client" et le pot "cookies" d'un utilisateur virtuel (session precedente
-     * oubliee) ; "lookup" : variables ${...} du corps. Reussie : 2xx, ou 3xx qui ne ramene pas a la page de connexion, et
+     * oubliee) ; "lookup" : variables ${...} du corps. Connexion protegee par CSRF : jeton recupere juste avant avec
+     * "fetchClient" (qui suit les redirections) et ces cookies, envoye dans son en-tete, jamais reutilise ensuite (une
+     * application peut le changer a la connexion). Reussie : 2xx, ou 3xx qui ne ramene pas a la page de connexion, et
      * cookie de session pose s'il est indique ; les cookies presents sont alors gardes d'une iteration a l'autre.
      */
-    Attempt login(HttpClient client, VirtualUserCookieJar cookies, Function<String, String> lookup) {
+    Attempt login(HttpClient client, HttpClient fetchClient, VirtualUserCookieJar cookies, Function<String, String> lookup) {
         cookies.forgetSession();
         String path = config.loginPath();
         Body body = body(lookup);
         if (body.error() != null) return fail(Failure.CONFIGURATION, body.error(), null);
+        String loginUrl;
+        try {
+            loginUrl = UrlResolver.resolve(applicationBaseUrl, path);
+        } catch (RuntimeException e) {
+            return fail(Failure.CONFIGURATION, "URL de connexion invalide (" + path + ")", null);
+        }
+        // Jamais vers une autre origine que l'application (meme regle que les etapes).
+        String csrfToken = null;
+        if (loginCsrf != null && CsrfProtection.sameOrigin(loginUrl, applicationBaseUrl)) {
+            CsrfProtection.Fetch fetch = loginCsrf.fetch(fetchClient, cookies, applicationBaseUrl, ResolvedAuth.none(), network);
+            if (!fetch.ok()) return fail(Failure.CSRF, "jeton CSRF de la connexion non obtenu (" + uncapitalize(fetch.error()) + ")", null);
+            csrfToken = fetch.token();
+        }
         logins.incrementAndGet();
         HttpResponse<Void> response;
         try {
-            URI uri = URI.create(UrlResolver.resolve(applicationBaseUrl, path));
+            URI uri = URI.create(loginUrl);
             HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
                     .timeout(Duration.ofSeconds(timeoutSeconds))
                     .header("Content-Type", body.contentType())
                     .header("Accept", config.loginBodyFormat() == LoginBodyFormat.FORM
                             ? "text/html,application/xhtml+xml,*/*;q=0.8" : "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(body.text()));
+            if (csrfToken != null) builder.header(loginCsrf.spec().headerName(), csrfToken);
             network.applyTo(builder, uri, proxyAuthorization);
             response = client.send(builder.build(), HttpResponse.BodyHandlers.discarding());
         } catch (IOException e) {
@@ -173,7 +197,8 @@ public final class SessionLogin {
                         + target.getPath() + " (identifiants refusés ?)", status);
             }
         } else if (status < 200 || status >= 300) {
-            return fail(Failure.REJECTED, "connexion refusée (" + status + ") sur " + path, status);
+            return fail(Failure.REJECTED, "connexion refusée (" + status + ") sur " + path
+                    + (csrfToken != null && status == 403 ? ", malgré le jeton CSRF envoyé" : ""), status);
         }
         String cookieName = config.sessionCookieName();
         if (cookieName != null && !cookieName.isBlank() && !cookies.contains(cookieName.trim())) {
@@ -188,7 +213,7 @@ public final class SessionLogin {
     Attempt probe(Function<String, String> lookup) {
         VirtualUserClients clients = new VirtualUserClients(new VirtualUserCookieJar(), network, timeoutSeconds);
         try {
-            return login(clients.notFollowing(), clients.cookies(), lookup);
+            return login(clients.notFollowing(), clients.following(), clients.cookies(), lookup);
         } finally {
             clients.shutdownNow();
         }
@@ -201,12 +226,13 @@ public final class SessionLogin {
     public static Verification verify(ApplicationAuthSpec spec, String applicationBaseUrl, NetworkProfile network,
             ObjectMapper objectMapper, long timeoutSeconds) {
         ProxyAuthorization proxy = ProxyAuthorization.current();
-        SessionLogin session = of(spec, applicationBaseUrl, network, objectMapper, proxy, timeoutSeconds);
+        CsrfProtection csrf = CsrfProtection.of(spec, objectMapper, proxy, timeoutSeconds);
+        SessionLogin session = of(spec, applicationBaseUrl, network, objectMapper, proxy, timeoutSeconds, csrf);
         if (session == null) throw new IllegalArgumentException("Application hors mode Session.");
         VirtualUserClients clients = new VirtualUserClients(new VirtualUserCookieJar(), session.network, timeoutSeconds);
         try {
             long startedAt = System.nanoTime();
-            Attempt login = session.login(clients.notFollowing(), clients.cookies(), name -> null);
+            Attempt login = session.login(clients.notFollowing(), clients.following(), clients.cookies(), name -> null);
             long loginMs = Duration.ofNanos(System.nanoTime() - startedAt).toMillis();
             if (!login.ok()) return new Verification(login, loginMs, null, false, null, null);
 
@@ -234,7 +260,6 @@ public final class SessionLogin {
                     return new Verification(login, loginMs, verificationStatus, redirected, verificationError, null);
                 }
             }
-            CsrfProtection csrf = CsrfProtection.of(spec, objectMapper, proxy, timeoutSeconds);
             String csrfError = null;
             if (csrf != null) {
                 CsrfProtection.Fetch fetch = csrf.fetch(clients.following(), clients.cookies(), applicationBaseUrl, ResolvedAuth.none(),
@@ -334,6 +359,10 @@ public final class SessionLogin {
                     + " dans les identifiants de connexion (ni colonne du CSV, ni variable du scénario)");
         }
         return new Body(text, contentType, null);
+    }
+
+    private static String uncapitalize(String text) {
+        return text == null || text.isEmpty() ? text : Character.toLowerCase(text.charAt(0)) + text.substring(1);
     }
 
     private static String encode(String value) {

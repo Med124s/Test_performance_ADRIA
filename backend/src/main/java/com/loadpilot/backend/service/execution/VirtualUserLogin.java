@@ -82,7 +82,7 @@ final class VirtualUserLogin {
 
     /** Connexion ; raison de l'echec, ou null si la session est ouverte. */
     private String connect(int iteration, Function<String, String> lookup, boolean renewal) {
-        SessionLogin.Attempt attempt = session.login(clients.notFollowing(), clients.cookies(), lookup);
+        SessionLogin.Attempt attempt = session.login(clients.notFollowing(), clients.following(), clients.cookies(), lookup);
         if (!attempt.ok()) {
             failed = true;
             failedAtNanos = nanoClock.getAsLong();

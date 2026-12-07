@@ -136,10 +136,11 @@ public class StepTestRunner {
         HttpClient notFollowing = newClient(HttpClient.Redirect.NEVER, cookies, plan.network());
         // Mode Session : connexion comme un utilisateur virtuel, avec les cookies du test et les variables de la premiere iteration.
         SessionLogin session = resolvedAuth != null
-                ? SessionLogin.of(authSpec, plan.applicationBaseUrl(), plan.network(), objectMapper, proxyAuthorization, defaultTimeoutSeconds)
+                ? SessionLogin.of(authSpec, plan.applicationBaseUrl(), plan.network(), objectMapper, proxyAuthorization, defaultTimeoutSeconds,
+                        csrf)
                 : null;
         if (session != null) {
-            SessionLogin.Attempt login = session.login(notFollowing, cookies, context::get);
+            SessionLogin.Attempt login = session.login(notFollowing, following, cookies, context::get);
             if (!login.ok()) resolvedAuth = null;
             authResult = login.ok()
                     ? new AuthResult(authType(authSpec), true, describeAuth(authSpec), elapsedMs(authStartedAt))

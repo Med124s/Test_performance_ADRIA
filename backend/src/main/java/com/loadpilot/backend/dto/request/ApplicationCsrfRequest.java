@@ -26,6 +26,13 @@ public record ApplicationCsrfRequest(
 
         CsrfMethods methods,
 
-        CsrfScope scope
+        CsrfScope scope,
+
+        /** Mode Session : jeton aussi recupere avant la connexion et envoye avec elle (absent = non). */
+        Boolean login
 ) {
+    public ApplicationCsrfRequest(boolean enabled, String fetchPath, CsrfTokenSource tokenSource, String tokenLocation, String headerName,
+            CsrfMethods methods, CsrfScope scope) {
+        this(enabled, fetchPath, tokenSource, tokenLocation, headerName, methods, scope, null);
+    }
 }

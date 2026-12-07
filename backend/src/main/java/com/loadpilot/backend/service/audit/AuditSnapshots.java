@@ -70,6 +70,7 @@ public final class AuditSnapshots {
             case VIRTUAL_USER -> "Par utilisateur virtuel";
             case SHARED -> "Partagée (session de la Connexion auto)";
         } : null);
+        m.put("Jeton CSRF : connexion", csrf && Boolean.TRUE.equals(a.getCsrfLogin()) ? "Envoyé aussi à la connexion" : null);
         return m;
     }
 

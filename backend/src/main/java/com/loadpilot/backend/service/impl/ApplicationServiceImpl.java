@@ -311,6 +311,7 @@ public class ApplicationServiceImpl implements ApplicationService {
                                 + login.httpStatus() + ") : vérifiez le chemin.", loginResult);
                 case REDIRECTED_TO_LOGIN, COOKIE_MISSING -> new CheckOutcome(ApplicationStatus.FAILED,
                         "C" + login.error().substring(1) + ".", loginResult);
+                case CSRF -> new CheckOutcome(ApplicationStatus.FAILED, "Connexion impossible : " + login.error() + ".", noResponse(login.error()));
                 case CONFIGURATION -> new CheckOutcome(ApplicationStatus.FAILED, "Connexion impossible à tester : " + login.error()
                         + ". Des identifiants qui dépendent du scénario se testent avec « Tester » sur un scénario.", noResponse(login.error()));
             };

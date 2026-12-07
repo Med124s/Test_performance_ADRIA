@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+        Connexion protegee par CSRF (mode Session) : colonne ADDITIONNELLE et NULLABLE.
+
+        application.csrf_login : TRUE = le jeton CSRF est recupere avec les cookies de l'utilisateur virtuel juste avant
+                                 sa connexion, puis envoye dans l'en-tete de la requete de connexion (formulaire de
+                                 connexion protege, ex. Spring Security). NULL ou FALSE = connexion sans jeton
+                                 (comportement d'avant).
+    -->
+    <changeSet id="050-application-csrf-login" author="loadpilot">
+        <addColumn tableName="application">
+            <column name="csrf_login" type="BOOLEAN"/>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

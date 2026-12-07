@@ -238,4 +238,7 @@
     <!-- Compteurs de connexion du mode Session d'une execution - voir changes/049-execution-session-counters.xml. -->
     <include file="db/changelog/changes/049-execution-session-counters.xml"/>
 
+    <!-- Connexion protegee par CSRF (mode Session) - voir changes/050-application-csrf-login.xml. -->
+    <include file="db/changelog/changes/050-application-csrf-login.xml"/>
+
 </databaseChangeLog>
