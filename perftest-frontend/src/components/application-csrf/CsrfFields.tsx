@@ -2,7 +2,7 @@ import { BackendApplicationAuthType, BackendCsrfMethods, BackendCsrfScope, Backe
 import InfoTip from '../InfoTip'
 import { joinHtmlCapture, splitHtmlCapture } from '../../utils/htmlCapture'
 import {
-  CSRF_SCOPE_LABELS, CSRF_SOURCE_LABELS, CsrfErrors, CsrfForm, DEFAULT_CSRF_HEADER, DEFAULT_LOCATION, csrfLocationLabel,
+  CSRF_SCOPE_LABELS, CSRF_SOURCE_LABELS, CsrfErrors, CsrfForm, DEFAULT_CSRF_HEADER, DEFAULT_LOCATION, csrfLocationLabel, csrfScopeOf,
 } from './csrfModel'
 import '../application-auth/applicationAuth.css'
 
@@ -21,7 +21,7 @@ interface Props {
   onChange: (value: CsrfForm) => void
   errors: CsrfErrors
   showErrors: boolean
-  /** Authentification saisie : la portée partagée suit la session de la Connexion auto. */
+  /** Authentification saisie : la portée partagée, qui suit la session de la Connexion auto, n'est proposée qu'avec elle. */
   authType: BackendApplicationAuthType
   /** URL de l'application, pour montrer l'appel réellement envoyé. */
   baseUrl?: string
@@ -33,6 +33,9 @@ export default function CsrfFields({ value, onChange, errors, showErrors, authTy
   const html = splitHtmlCapture(value.tokenLocation)
   const header = value.headerName.trim() || DEFAULT_CSRF_HEADER
   const fetchPath = value.fetchPath.trim()
+  // Portée partagée proposée avec la Connexion auto seulement (elle suit sa session).
+  const scope = csrfScopeOf(value, authType)
+  const scopes: BackendCsrfScope[] = authType === 'LOGIN_TOKEN' ? ['VIRTUAL_USER', 'SHARED'] : ['VIRTUAL_USER']
 
   return (
     <div className="aa-root" data-testid="csrf-fields">
@@ -123,9 +126,9 @@ export default function CsrfFields({ value, onChange, errors, showErrors, authTy
 
           <label className="aa-label">Portée du jeton</label>
           <div className="aa-segmented" role="radiogroup" aria-label="Portée du jeton CSRF">
-            {(['VIRTUAL_USER', 'SHARED'] as BackendCsrfScope[]).map((s) => (
-              <button key={s} type="button" role="radio" aria-checked={value.scope === s}
-                className={value.scope === s ? 'active' : ''} onClick={() => set({ scope: s })}>
+            {scopes.map((s) => (
+              <button key={s} type="button" role="radio" aria-checked={scope === s}
+                className={scope === s ? 'active' : ''} onClick={() => set({ scope: s })}>
                 {CSRF_SCOPE_LABELS[s]}
               </button>
             ))}
@@ -134,9 +137,9 @@ export default function CsrfFields({ value, onChange, errors, showErrors, authTy
             <div className="aa-error">{err('scope')}</div>
           ) : (
             <div className="aa-hint">
-              {SCOPE_HINTS[value.scope]}
-              {value.scope === 'SHARED' && authType !== 'LOGIN_TOKEN' && authType !== 'SESSION_LOGIN' && ' Elle exige la Connexion auto comme authentification.'}
-              {value.scope === 'SHARED' && value.tokenSource === 'COOKIE' && ' Elle ne convient pas à un jeton lu dans un cookie.'}
+              {SCOPE_HINTS[scope]}
+              {authType !== 'LOGIN_TOKEN' && ' La portée partagée n’est proposée qu’avec la Connexion auto.'}
+              {scope === 'SHARED' && value.tokenSource === 'COOKIE' && ' Elle ne convient pas à un jeton lu dans un cookie.'}
               {' '}Requête refusée (403) avec le jeton : jeton récupéré de nouveau, requête rejouée une fois.
             </div>
           )}

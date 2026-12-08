@@ -67,6 +67,14 @@ export function csrfFormFromResponse(c: BackendCsrfResponse | undefined | null):
   }
 }
 
+/**
+ * Portée retenue : la portée partagée suit la session de la Connexion auto, seul mode où elle est proposée ;
+ * dans les autres modes, toujours par utilisateur virtuel (le choix saisi est gardé pour un retour à la Connexion auto).
+ */
+export function csrfScopeOf(f: Pick<CsrfForm, 'scope'>, authType?: BackendApplicationAuthType): BackendCsrfScope {
+  return authType === 'LOGIN_TOKEN' ? f.scope : 'VIRTUAL_USER'
+}
+
 /** Requête ; la connexion protégée n'est envoyée qu'en mode Session (case masquée dans les autres modes). */
 export function csrfFormToRequest(f: CsrfForm, authType?: BackendApplicationAuthType): BackendCsrfRequest {
   if (!f.enabled) return { enabled: false }
@@ -77,7 +85,7 @@ export function csrfFormToRequest(f: CsrfForm, authType?: BackendApplicationAuth
     tokenLocation: f.tokenLocation.trim() || null,
     headerName: f.headerName.trim() || null,
     methods: f.methods,
-    scope: f.scope,
+    scope: csrfScopeOf(f, authType),
     login: f.login && authType === 'SESSION_LOGIN',
   }
 }
@@ -92,9 +100,6 @@ export function csrfLocationLabel(source: BackendCsrfTokenSource, location: stri
     case 'HTML': return `la page HTML ${where}`
   }
 }
-
-export const SHARED_WITH_SESSION_MESSAGE = 'En mode Session, chaque utilisateur virtuel a sa propre session : '
-  + 'choisissez la portée « par utilisateur virtuel » pour le jeton CSRF.'
 
 export type CsrfErrors = Partial<Record<'fetchPath' | 'tokenLocation' | 'headerName' | 'scope', string>>
 
@@ -167,14 +172,10 @@ export function validateCsrfForm(f: CsrfForm, auth: Pick<AuthForm, 'type' | 'api
     errors.headerName = `L'en-tête « ${header} » porte déjà l'authentification de l'application : choisissez un autre en-tête pour le jeton CSRF.`
   }
 
-  if (f.scope === 'SHARED' && f.tokenSource === 'COOKIE') {
+  // Hors Connexion auto, la portée est toujours par utilisateur virtuel : seul le jeton en cookie reste à refuser.
+  if (csrfScopeOf(f, auth.type) === 'SHARED' && f.tokenSource === 'COOKIE') {
     errors.scope = 'Un jeton CSRF lu dans un cookie suit les cookies de chaque utilisateur virtuel : '
       + 'choisissez la portée « par utilisateur virtuel ».'
-  } else if (f.scope === 'SHARED' && auth.type === 'SESSION_LOGIN') {
-    errors.scope = SHARED_WITH_SESSION_MESSAGE
-  } else if (f.scope === 'SHARED' && auth.type !== 'LOGIN_TOKEN') {
-    errors.scope = 'La portée « partagée » du jeton CSRF suit la session de la Connexion auto : choisissez la Connexion auto comme '
-      + 'authentification, ou la portée « par utilisateur virtuel ».'
   }
   return errors
 }

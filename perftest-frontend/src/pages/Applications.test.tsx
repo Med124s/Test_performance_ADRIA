@@ -389,16 +389,19 @@ describe('Applications — onglets de la modale', () => {
     expect(screen.getByLabelText(/Protection CSRF/)).toBeChecked()
     expect(screen.getByLabelText(/Nom du cookie/)).toHaveValue('XSRF-TOKEN')
 
-    // Portée partagée avec un jeton en cookie : refusée avant l'envoi, comme par le serveur.
-    fireEvent.click(screen.getByRole('radio', { name: 'Partagée (Connexion auto)' }))
+    // Portée partagée réservée à la Connexion auto : absente ici.
+    expect(screen.queryByRole('radio', { name: 'Partagée (Connexion auto)' })).toBeNull()
+
+    // Cookie du jeton effacé : refusé avant l'envoi, comme par le serveur.
+    fireEvent.change(screen.getByLabelText(/Nom du cookie/), { target: { value: '' } })
     fireEvent.click(tab(/Général/))
     fireEvent.click(screen.getByRole('button', { name: /Enregistrer et tester/ }))
     expect(api.update).not.toHaveBeenCalled()
     expect(tab(/Authentification/)).toHaveAttribute('aria-selected', 'true')
     expect(marker('auth')).toHaveClass('error')
-    expect(screen.getByText(/suit les cookies de chaque utilisateur virtuel/)).toBeVisible()
+    expect(screen.getByText('Indiquez le cookie qui contient le jeton CSRF (ex : XSRF-TOKEN).')).toBeVisible()
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Par utilisateur virtuel' }))
+    fireEvent.change(screen.getByLabelText(/Nom du cookie/), { target: { value: 'XSRF-TOKEN' } })
     fireEvent.click(screen.getByRole('button', { name: /Enregistrer et tester/ }))
     await screen.findByText('Application joignable (HTTP 200).', { selector: '.aa-result-message' }, { timeout: 3000 })
     expect(api.update.mock.calls[0][1].csrf).toEqual({ ...csrf, login: false })
