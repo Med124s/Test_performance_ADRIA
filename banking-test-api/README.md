@@ -134,6 +134,40 @@ Remove-Item Env:SESSION_TTL_SECONDS, Env:SESSION_EXPIRED, Env:CSRF_LOGIN, Env:CS
 
 Vérifié avec le moteur de LoadPilot (3 utilisateurs virtuels de `users-login.csv`, un solde et un versement par itération) : sans réglage, 4 connexions (dont la connexion d'essai) pour 2 itérations, aucune erreur ; avec des sessions de 2 s et `SESSION_EXPIRED=redirect` (pause de 0,7 s par étape, 3 itérations), 6 reconnexions après redirection, aucune étape en échec ; avec `CSRF_MODE=session` et `CSRF_LOGIN=1`, 4 connexions et 10 récupérations du jeton (une avant chaque connexion, puis une par itération pour le versement), aucune erreur.
 
+### OAuth2 Client Credentials (démo du type OAuth2 de LoadPilot)
+
+Toujours disponible, sans réglage : `POST /oauth/token` est un point de jeton OAuth2 simulé (flux Client Credentials, RFC 6749). Le jeton obtenu est accepté en `Authorization: Bearer …` par toutes les routes protégées, au nom du compte de service `AG001`, puis refusé après `expires_in` : `401` avec `WWW-Authenticate: Bearer error="invalid_token"`.
+
+- Corps en **formulaire** : `grant_type=client_credentials`, `scope` facultatif (`banking:read`, `banking:write`, les deux par défaut).
+- Client authentifié par l'en-tête `Authorization: Basic base64(client_id:client_secret)` (`client_secret_basic`), ou par `client_id` et `client_secret` dans le corps (`client_secret_post`), jamais les deux.
+- Réponse : `{"access_token": "OAUTH-…", "token_type": "Bearer", "expires_in": 300, "scope": "banking:read banking:write"}`, avec `Cache-Control: no-store`.
+- Erreurs au format OAuth2 (`{"error", "error_description"}`) : `401 invalid_client` (client inconnu, secret faux ou absent), `400 unsupported_grant_type`, `400 invalid_scope`, `400 invalid_request`.
+
+| Variable | Rôle | Défaut |
+|---|---|---|
+| `OAUTH_CLIENT_ID` | Identifiant du client de démonstration | `loadpilot-demo` |
+| `OAUTH_CLIENT_SECRET` | Son secret (fictif) | `demo-secret-2026` |
+| `OAUTH_TOKEN_TTL_SECONDS` | Durée de vie d'un jeton, annoncée dans `expires_in` (une petite valeur montre le renouvellement avant expiration de LoadPilot) | `300` |
+
+Les réglages appliqués sont affichés au démarrage (ligne « OAuth2 Client Credentials (POST /oauth/token) »), sans le secret. Démonstration guidée : `docs/demo/GUIDE_DEMO_OAUTH2.md`. Réglages côté LoadPilot (application, onglet Authentification, type **OAuth2**) :
+
+| Champ | Valeur |
+|---|---|
+| Point de jeton | `/oauth/token`, ou `http://localhost:8888/oauth/token` |
+| Identifiant du client | `loadpilot-demo` |
+| Secret du client | `demo-secret-2026` |
+| Authentification du client | En-tête Basic (ou « Dans le corps ») |
+| Portée | vide, ou `banking:read banking:write` |
+| Endpoint de vérification | `/api/auth/verify` |
+
+```powershell
+# Jetons de 20 s (renouvelés par LoadPilot vers 18 s), sans erreur aléatoire
+$env:OAUTH_TOKEN_TTL_SECONDS = '20'; $env:ERROR_RATE = '0'; npm start
+
+# Revenir au comportement par défaut
+Remove-Item Env:OAUTH_TOKEN_TTL_SECONDS, Env:ERROR_RATE -ErrorAction SilentlyContinue; npm start
+```
+
 ## Routes
 
 | Méthode | Route | Authentification |
@@ -141,12 +175,13 @@ Vérifié avec le moteur de LoadPilot (3 utilisateurs virtuels de `users-login.c
 | GET | `/`, `/health` | Non |
 | GET | `/metrics` | Non : métriques Prometheus du processus Node (CPU, mémoire), lues par le monitoring de LoadPilot |
 | POST | `/api/auth/login` | Non (renvoie un jeton) |
+| POST | `/oauth/token` | Client OAuth2 (Basic ou corps) : jeton Client Credentials (voir « OAuth2 Client Credentials ») |
 | GET | `/session/login` | Non : page de connexion (formulaire HTML) |
 | POST | `/session/login` | Non : ouvre une session, cookie `BANK_SESSION` (voir « Connexion par cookie de session ») |
 | GET | `/session/home` | Oui : page d'accueil de l'agent connecté |
 | POST | `/session/logout` | Non : ferme la session de l'appelant |
 | GET | `/api/csrf` | Selon `CSRF_MODE` : jeton CSRF (404 si désactivée, authentification exigée en mode `login`) |
-| GET | `/api/auth/verify` | Oui : renvoie `{"authenticated":true,"method":"session\|bearer\|api_key\|basic"}`, ou 401 (ou 302 avec `SESSION_EXPIRED=redirect` et un cookie de session expiré). Sans latence ni erreur aléatoire |
+| GET | `/api/auth/verify` | Oui : renvoie `{"authenticated":true,"method":"session\|bearer\|oauth2\|api_key\|basic"}`, ou 401 (ou 302 avec `SESSION_EXPIRED=redirect` et un cookie de session expiré). Sans latence ni erreur aléatoire |
 | GET | `/api/account/balance`, `/api/agent/history` | Oui |
 | POST | `/api/transfers/national`, `/api/transfers/international` | Oui |
 | PUT / PATCH / DELETE | `/api/transfers/:id` | Oui |
@@ -256,7 +291,7 @@ Les CSV de `docs/samples/` (`parcours-bancaire-5000.csv`, `users-login*.csv`) et
 Déclencheurs volontaires : `destinationAccount` = `LOCKED` (409), `NOTFOUND` (404), `ERROR500` (500) ; `billNumber` = `NOTFOUND` (404) ou une facture `FAC-2025-000NN` du client (409) ; un montant supérieur au solde (ex. 100 000 MAD) donne 422.
 En plus, les erreurs aléatoires de `ERROR_RATE` (ci-dessus) s'appliquent aux virements, factures et dépôts.
 
-## Authentification : 4 modes acceptés
+## Authentification : modes acceptés
 
 Toute route protégée accepte l'un des modes suivants, sinon elle répond `401`.
 
@@ -264,6 +299,8 @@ Toute route protégée accepte l'un des modes suivants, sinon elle répond `401`
 |---|---|
 | Jeton de session | `Authorization: Bearer <token>`, le jeton étant renvoyé par `POST /api/auth/login` |
 | Jeton fixe | `Authorization: Bearer TEST-TOKEN-123` |
+| Jeton OAuth2 | `Authorization: Bearer <access_token>`, le jeton étant renvoyé par `POST /oauth/token`, valable `OAUTH_TOKEN_TTL_SECONDS` |
+| Cookie de session | `Cookie: BANK_SESSION=…`, posé par `POST /session/login` |
 | Clé API | En-tête `X-API-Key: DEMO-API-KEY-2026`, ou paramètre `?api_key=DEMO-API-KEY-2026` |
 | Basic | `Authorization: Basic base64(agent001:test123)` |
 
@@ -278,10 +315,12 @@ Dans **Applications → Ajouter une application**, avec l'URL `http://localhost:
 | Jeton Bearer | `GET /api/auth/verify` | `TEST-TOKEN-123` | `FAUX-TOKEN` → « Jeton refusé (401) » |
 | Clé API | `GET /api/auth/verify` | `X-API-Key` = `DEMO-API-KEY-2026` (ou paramètre `api_key`) | `X-API-Key` = `MAUVAISE-CLE` → « Clé API refusée (401) » |
 | Basic | `GET /api/auth/verify` | `agent001` / `test123` | `agent001` / `mauvais` → « Identifiants Basic refusés (401) » |
+| OAuth2 | `POST /oauth/token`, puis `GET /api/auth/verify` | client `loadpilot-demo` / `demo-secret-2026` | secret `mauvais` → « Demande de jeton refusée (401 : invalid_client — Client inconnu ou secret incorrect.) » |
 
 **Ce que vérifie le bouton « Tester »** :
 - **Aucune** : `GET` sur l'URL de l'application.
 - **Connexion auto** : le `POST` réel sur l'endpoint de connexion. Il faut un 2xx et un token trouvé au chemin indiqué.
+- **OAuth2** : la demande de jeton réelle, puis, si un endpoint de vérification est indiqué, les deux `GET` ci-dessous avec le jeton obtenu.
 - **Jeton Bearer, Clé API, Basic** : deux `GET` sur l'endpoint de vérification.
   1. Sans identifiants, la réponse doit être 401 ou 403. Une route publique comme `/health` est refusée (« Endpoint non protégé »).
   2. Avec les identifiants, la réponse doit être 2xx.
@@ -290,4 +329,5 @@ Des identifiants faux ne donnent jamais CONNECTED.
 
 **En exécution**, LoadPilot ajoute l'authentification à chaque étape des scénarios : une étape `GET /api/account/balance` n'a besoin d'aucun en-tête.
 - Avec **Connexion auto**, LoadPilot se connecte une seule fois par exécution. Le token est aussi disponible dans les étapes via `${authToken}`.
+- Avec **OAuth2**, LoadPilot demande un jeton au lancement, le partage entre les utilisateurs virtuels et le renouvelle avant son expiration (et après un 401). Il est aussi disponible via `${authToken}`.
 - Un en-tête défini dans une étape remplace celui de l'application.

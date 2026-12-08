@@ -41,6 +41,8 @@ public record ExecutionDetailResponse(
         /** Protection CSRF : requetes ajoutees par LoadPilot ; null sans protection. */
         CsrfCountersResponse csrf,
         /** Mode Session : connexions des utilisateurs virtuels ; null dans les autres modes. */
-        SessionCountersResponse session
+        SessionCountersResponse session,
+        /** Connexion auto, OAuth2 : demandes de jeton ; null pour les autres authentifications. */
+        AuthTokenCountersResponse authToken
 ) {
 }

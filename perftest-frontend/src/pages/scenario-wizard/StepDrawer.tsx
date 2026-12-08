@@ -112,7 +112,8 @@ function StepDrawer({ scenario, application, steps, editing, onClose, onSaved }:
             baseUrl={application?.url ?? ''}
             errors={errors}
             showErrors={showErrors}
-            variables={availableVariables(allSteps, position, csvColumns, info.variables, application?.auth?.type === 'LOGIN_TOKEN')}
+            variables={availableVariables(allSteps, position, csvColumns, info.variables,
+              application?.auth?.type === 'LOGIN_TOKEN' || application?.auth?.type === 'OAUTH2_CLIENT_CREDENTIALS')}
             laterCaptures={laterCaptures(allSteps, position)}
             hasCsv={csvColumns.length > 0}
             onChange={(patch) => { setStep((s) => ({ ...s, ...patch })); setTest(null) }}

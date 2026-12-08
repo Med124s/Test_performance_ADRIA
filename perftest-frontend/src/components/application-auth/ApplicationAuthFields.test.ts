@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { BackendApplicationAuthResponse } from '../../types/backendContracts'
 import {
-  AuthForm, EMPTY_AUTH_FORM, FORM_BODY_MESSAGE, LOGIN_PAGE_MESSAGE, authFormFromResponse, authFormToRequest, validateAuthForm,
+  AuthForm, EMPTY_AUTH_FORM, FORM_BODY_MESSAGE, LOGIN_PAGE_MESSAGE, SCOPE_MESSAGE, SECRET_FOR_NEW_SERVER_MESSAGE, TOKEN_URL_MESSAGE,
+  authFormFromResponse, authFormToRequest, tokenUrlProblem, validateAuthForm,
 } from './ApplicationAuthFields'
 
 // Messages identiques à ceux de ApplicationAuthSupport (backend).
@@ -143,5 +144,63 @@ describe('Mode Session — parité avec le backend', () => {
     }))
     expect(f).toMatchObject({ type: 'SESSION_LOGIN', loginPath: '/signin', loginBody: '', loginBodyFormat: 'FORM', sessionCookieName: 'SESSION',
       loginPagePath: '/signin-page', verificationPath: '/me', reloginEachIteration: true })
+  })
+})
+
+describe('OAuth2 Client Credentials — parité avec le backend', () => {
+  const oauth = (patch: Partial<AuthForm> = {}): AuthForm =>
+    form({ type: 'OAUTH2_CLIENT_CREDENTIALS', tokenUrl: 'https://auth.exemple.fr/token', clientId: 'demo', clientSecret: 's3cret', ...patch })
+
+  it('point de jeton, client et secret suffisent ; portée et vérification facultatives', () => {
+    expect(validateAuthForm(oauth())).toEqual({})
+    expect(validateAuthForm(oauth({ tokenUrl: '/oauth/token', scope: ' read   write ', verificationPath: '/api/me' }))).toEqual({})
+  })
+
+  it('point de jeton : URL complète sans identifiants, ou chemin fixe de l’application', () => {
+    const tokenUrl = (value: string) => validateAuthForm(oauth({ tokenUrl: value })).tokenUrl
+    expect(tokenUrl(' ')).toBe('Indiquez le point de jeton (ex : https://auth.exemple.fr/oauth/token ou /oauth/token).')
+    expect(tokenUrl('/oauth/ token')).toBe("Le point de jeton ne doit pas contenir d'espace.")
+    expect(tokenUrl('/realms/${realm}/token')).toBe("Le point de jeton est une adresse fixe : les variables ${…} n'y sont pas acceptées.")
+    expect(tokenUrl('oauth/token')).toBe(TOKEN_URL_MESSAGE)
+    expect(tokenUrl('//auth.exemple.fr/token')).toBe(TOKEN_URL_MESSAGE)
+    expect(tokenUrl('ftp://auth.exemple.fr/token')).toBe(TOKEN_URL_MESSAGE)
+    expect(tokenUrl('https://user:pass@auth.exemple.fr/token'))
+      .toBe("N'indiquez pas d'identifiants dans l'URL du point de jeton : utilisez l'identifiant et le secret du client.")
+    expect(tokenUrlProblem('http://localhost:8888/oauth/token')).toBeNull()
+  })
+
+  it('client, secret et portée validés comme sur le serveur', () => {
+    expect(validateAuthForm(oauth({ clientId: ' ' })).clientId).toBe("Indiquez l'identifiant du client (client_id).")
+    expect(validateAuthForm(oauth({ clientSecret: '' })).clientSecret).toBe('Le secret du client est obligatoire.')
+    expect(validateAuthForm(oauth({ clientSecret: 's\nx' })).clientSecret).toBe('Le secret du client ne doit pas contenir de retour à la ligne.')
+    expect(validateAuthForm(oauth({ scope: 'read "write"' })).scope).toBe(SCOPE_MESSAGE)
+    expect(validateAuthForm(oauth({ scope: 'a\\b' })).scope).toBe(SCOPE_MESSAGE)
+  })
+
+  it('modification : secret vide conservé vers le même serveur, à ressaisir pour un autre', () => {
+    const existing = stored({ type: 'OAUTH2_CLIENT_CREDENTIALS', tokenUrl: 'https://auth.exemple.fr/token', clientId: 'demo',
+      clientSecretConfigured: true })
+    expect(validateAuthForm(oauth({ clientSecret: '', tokenUrl: 'https://AUTH.exemple.fr:443/autre' }), existing)).toEqual({})
+    expect(validateAuthForm(oauth({ clientSecret: '', tokenUrl: 'https://pirate.exemple.com/token' }), existing).clientSecret)
+      .toBe(SECRET_FOR_NEW_SERVER_MESSAGE)
+    expect(validateAuthForm(oauth({ clientSecret: '', tokenUrl: '/oauth/token' }), existing).clientSecret).toBe(SECRET_FOR_NEW_SERVER_MESSAGE)
+  })
+
+  it('requête : champs OAuth2 seulement, portée normalisée, facultatifs vides = null', () => {
+    expect(authFormToRequest(oauth({ token: 'ignored', scope: ' read   write ', clientAuthMethod: 'CLIENT_SECRET_POST' }))).toEqual({
+      type: 'OAUTH2_CLIENT_CREDENTIALS', tokenUrl: 'https://auth.exemple.fr/token', clientId: 'demo', clientSecret: 's3cret',
+      clientAuthMethod: 'CLIENT_SECRET_POST', scope: 'read write', verificationPath: null,
+    })
+    expect(authFormToRequest(oauth({ clientSecret: '' })).clientSecret).toBeNull()
+  })
+
+  it('formulaire pré-rempli depuis la vue enregistrée, secret non renvoyé', () => {
+    const f = authFormFromResponse(stored({
+      type: 'OAUTH2_CLIENT_CREDENTIALS', tokenUrl: '/oauth/token', clientId: 'demo', clientSecretConfigured: true,
+      clientAuthMethod: 'CLIENT_SECRET_POST', scope: 'read', verificationPath: '/me',
+    }))
+    expect(f).toMatchObject({ type: 'OAUTH2_CLIENT_CREDENTIALS', tokenUrl: '/oauth/token', clientId: 'demo', clientSecret: '',
+      clientAuthMethod: 'CLIENT_SECRET_POST', scope: 'read', verificationPath: '/me' })
+    expect(authFormFromResponse(stored({ type: 'OAUTH2_CLIENT_CREDENTIALS' })).clientAuthMethod).toBe('CLIENT_SECRET_BASIC')
   })
 })

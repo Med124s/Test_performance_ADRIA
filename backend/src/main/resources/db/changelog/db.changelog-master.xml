@@ -241,4 +241,7 @@
     <!-- Connexion protegee par CSRF (mode Session) - voir changes/050-application-csrf-login.xml. -->
     <include file="db/changelog/changes/050-application-csrf-login.xml"/>
 
+    <!-- Demandes de jeton de l'application d'une execution (Connexion auto, OAuth2) - voir changes/051-execution-auth-token-counters.xml. -->
+    <include file="db/changelog/changes/051-execution-auth-token-counters.xml"/>
+
 </databaseChangeLog>

@@ -64,8 +64,42 @@ public record ApplicationAuthRequest(
         String loginPagePath,
 
         /** SESSION_LOGIN : nouvelle connexion a chaque iteration (defaut : session gardee). */
-        Boolean reloginEachIteration
+        Boolean reloginEachIteration,
+
+        /** OAUTH2_CLIENT_CREDENTIALS : point de jeton, URL absolue ou chemin de l'application. */
+        @Size(max = 2000, message = "Le point de jeton ne doit pas depasser 2000 caracteres.")
+        String tokenUrl,
+
+        @Size(max = 255, message = "L'identifiant du client ne doit pas depasser 255 caracteres.")
+        String clientId,
+
+        /** Secret du client ; vide en mise a jour : secret enregistre conserve. */
+        @Size(max = 4000, message = "Le secret du client ne doit pas depasser 4000 caracteres.")
+        String clientSecret,
+
+        /** null = CLIENT_SECRET_BASIC. */
+        com.loadpilot.backend.enums.OAuthClientAuthMethod clientAuthMethod,
+
+        @Size(max = 1000, message = "La portee ne doit pas depasser 1000 caracteres.")
+        String scope
 ) {
+
+    public ApplicationAuthRequest(ApplicationAuthType type, String token, String apiKeyName, String apiKeyValue,
+            ApiKeyLocation apiKeyLocation, String username, String password, String loginPath, String loginBody,
+            String tokenJsonPath, String tokenHeaderName, String tokenPrefix, String verificationPath, CaptureSource tokenSource,
+            LoginBodyFormat loginBodyFormat, String sessionCookieName, String loginPagePath, Boolean reloginEachIteration) {
+        this(type, token, apiKeyName, apiKeyValue, apiKeyLocation, username, password, loginPath, loginBody, tokenJsonPath,
+                tokenHeaderName, tokenPrefix, verificationPath, tokenSource, loginBodyFormat, sessionCookieName, loginPagePath,
+                reloginEachIteration, null, null, null, null, null);
+    }
+
+    /** OAuth2 Client Credentials. */
+    public static ApplicationAuthRequest oauth2(String tokenUrl, String clientId, String clientSecret,
+            com.loadpilot.backend.enums.OAuthClientAuthMethod clientAuthMethod, String scope, String verificationPath) {
+        return new ApplicationAuthRequest(ApplicationAuthType.OAUTH2_CLIENT_CREDENTIALS, null, null, null, null, null, null, null,
+                null, null, null, null, verificationPath, null, null, null, null, null, tokenUrl, clientId, clientSecret,
+                clientAuthMethod, scope);
+    }
 
     public ApplicationAuthRequest(ApplicationAuthType type, String token, String apiKeyName, String apiKeyValue,
             ApiKeyLocation apiKeyLocation, String username, String password, String loginPath, String loginBody,

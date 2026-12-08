@@ -110,8 +110,15 @@ class ApplicationCsrfSupportTest {
     }
 
     @Test
-    void sharedScope_onlyWithAutomaticLogin_checkedAgainWhenTheAuthenticationChanges() {
-        refused(csrf("/api/csrf", null, "X-CSRF-Token", null, CsrfScope.SHARED), app(), "suit la session de la Connexion auto");
+    void sharedScope_onlyWithAutomaticLoginOrOAuth2_checkedAgainWhenTheAuthenticationChanges() {
+        refused(csrf("/api/csrf", null, "X-CSRF-Token", null, CsrfScope.SHARED), app(), "suit le jeton de la Connexion auto ou d'OAuth2");
+
+        // OAuth2 Client Credentials : jeton partage, portee partagee acceptee.
+        Application oauth = app();
+        authSupport.apply(ApplicationAuthRequest.oauth2("/oauth/token", "demo", "s3cret", null, null, null), oauth, true);
+        support.apply(csrf("/api/csrf", null, "X-CSRF-Token", null, CsrfScope.SHARED), oauth, true);
+        assertThat(oauth.getCsrfScope()).isEqualTo(CsrfScope.SHARED);
+        refused(csrf("/api/csrf", null, "X-CSRF-Token", "Authorization", null), oauth, "ne peut pas porter le jeton CSRF");
 
         Application app = loginApp();
         // Double-submit : le cookie est propre a chaque utilisateur virtuel.
@@ -123,7 +130,7 @@ class ApplicationCsrfSupportTest {
         // Mise a jour sans section CSRF mais authentification changee : la portee partagee n'a plus de session.
         authSupport.apply(new ApplicationAuthRequest(ApplicationAuthType.NONE, null, null, null, null, null, null, null, null, null, null, null),
                 app, false);
-        assertThatThrownBy(() -> support.apply(null, app, false)).hasMessageContaining("suit la session de la Connexion auto");
+        assertThatThrownBy(() -> support.apply(null, app, false)).hasMessageContaining("suit le jeton de la Connexion auto ou d'OAuth2");
     }
 
     @Test

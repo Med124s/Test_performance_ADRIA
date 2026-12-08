@@ -265,6 +265,22 @@ public class Execution {
     @Column(name = "session_renewals")
     private Long sessionRenewals;
 
+    /**
+     * Jeton de l'application (Connexion auto, OAuth2) : demandes envoyees, echouees, renouvellements avant expiration et
+     * apres un 401 ; null pour les autres authentifications.
+     */
+    @Column(name = "auth_token_requests")
+    private Long authTokenRequests;
+
+    @Column(name = "auth_token_failures")
+    private Long authTokenFailures;
+
+    @Column(name = "auth_token_early_renewals")
+    private Long authTokenEarlyRenewals;
+
+    @Column(name = "auth_token_renewals")
+    private Long authTokenRenewals;
+
     @Builder.Default
     @OneToMany(mappedBy = "execution", fetch = FetchType.LAZY, cascade = CascadeType.ALL, orphanRemoval = true)
     private List<ExecutionStepResult> results = new ArrayList<>();

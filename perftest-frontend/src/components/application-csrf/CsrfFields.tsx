@@ -2,7 +2,7 @@ import { BackendApplicationAuthType, BackendCsrfMethods, BackendCsrfScope, Backe
 import InfoTip from '../InfoTip'
 import { joinHtmlCapture, splitHtmlCapture } from '../../utils/htmlCapture'
 import {
-  CSRF_SCOPE_LABELS, CSRF_SOURCE_LABELS, CsrfErrors, CsrfForm, DEFAULT_CSRF_HEADER, DEFAULT_LOCATION, csrfLocationLabel, csrfScopeOf,
+  CSRF_SCOPE_LABELS, CSRF_SOURCE_LABELS, CsrfErrors, CsrfForm, DEFAULT_CSRF_HEADER, DEFAULT_LOCATION, SHARED_SCOPE_AUTH_TYPES, csrfLocationLabel, csrfScopeOf,
 } from './csrfModel'
 import '../application-auth/applicationAuth.css'
 
@@ -12,7 +12,7 @@ const SOURCES: BackendCsrfTokenSource[] = ['HEADER', 'COOKIE', 'JSON', 'HTML']
 
 const SCOPE_HINTS: Record<BackendCsrfScope, string> = {
   VIRTUAL_USER: 'Chaque utilisateur virtuel récupère son propre jeton, lié à ses cookies, au début de chaque itération.',
-  SHARED: 'Un seul jeton pour tout le test, lié à la session de la Connexion auto partagée par tous les utilisateurs virtuels '
+  SHARED: 'Un seul jeton pour tout le test, lié au jeton de l’application (Connexion auto ou OAuth2) partagé par tous les utilisateurs virtuels '
     + '(et non à leurs cookies), récupéré de nouveau après une reconnexion.',
 }
 
@@ -21,7 +21,7 @@ interface Props {
   onChange: (value: CsrfForm) => void
   errors: CsrfErrors
   showErrors: boolean
-  /** Authentification saisie : la portée partagée, qui suit la session de la Connexion auto, n'est proposée qu'avec elle. */
+  /** Authentification saisie : la portée partagée, qui suit le jeton de la Connexion auto ou d'OAuth2, n'est proposée qu'avec eux. */
   authType: BackendApplicationAuthType
   /** URL de l'application, pour montrer l'appel réellement envoyé. */
   baseUrl?: string
@@ -33,9 +33,10 @@ export default function CsrfFields({ value, onChange, errors, showErrors, authTy
   const html = splitHtmlCapture(value.tokenLocation)
   const header = value.headerName.trim() || DEFAULT_CSRF_HEADER
   const fetchPath = value.fetchPath.trim()
-  // Portée partagée proposée avec la Connexion auto seulement (elle suit sa session).
+  // Portée partagée proposée avec la Connexion auto et OAuth2 seulement (elle suit leur jeton).
+  const sharedOffered = SHARED_SCOPE_AUTH_TYPES.includes(authType)
   const scope = csrfScopeOf(value, authType)
-  const scopes: BackendCsrfScope[] = authType === 'LOGIN_TOKEN' ? ['VIRTUAL_USER', 'SHARED'] : ['VIRTUAL_USER']
+  const scopes: BackendCsrfScope[] = sharedOffered ? ['VIRTUAL_USER', 'SHARED'] : ['VIRTUAL_USER']
 
   return (
     <div className="aa-root" data-testid="csrf-fields">
@@ -138,7 +139,7 @@ export default function CsrfFields({ value, onChange, errors, showErrors, authTy
           ) : (
             <div className="aa-hint">
               {SCOPE_HINTS[scope]}
-              {authType !== 'LOGIN_TOKEN' && ' La portée partagée n’est proposée qu’avec la Connexion auto.'}
+              {!sharedOffered && ' La portée partagée n’est proposée qu’avec la Connexion auto ou OAuth2.'}
               {scope === 'SHARED' && value.tokenSource === 'COOKIE' && ' Elle ne convient pas à un jeton lu dans un cookie.'}
               {' '}Requête refusée (403) avec le jeton : jeton récupéré de nouveau, requête rejouée une fois.
             </div>

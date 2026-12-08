@@ -24,6 +24,12 @@ public record ApplicationAuthResponse(
         com.loadpilot.backend.enums.LoginBodyFormat loginBodyFormat,
         String sessionCookieName,
         String loginPagePath,
-        boolean reloginEachIteration
+        boolean reloginEachIteration,
+        /** OAUTH2_CLIENT_CREDENTIALS : point de jeton, client, authentification du client (null = Basic), portee. */
+        String tokenUrl,
+        String clientId,
+        boolean clientSecretConfigured,
+        com.loadpilot.backend.enums.OAuthClientAuthMethod clientAuthMethod,
+        String scope
 ) {
 }

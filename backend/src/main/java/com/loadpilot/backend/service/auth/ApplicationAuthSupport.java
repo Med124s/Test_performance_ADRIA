@@ -9,6 +9,7 @@ import com.loadpilot.backend.enums.ApiKeyLocation;
 import com.loadpilot.backend.enums.ApplicationAuthType;
 import com.loadpilot.backend.enums.CaptureSource;
 import com.loadpilot.backend.enums.LoginBodyFormat;
+import com.loadpilot.backend.enums.OAuthClientAuthMethod;
 import com.loadpilot.backend.exception.LoadConfigurationException;
 import com.loadpilot.backend.service.execution.ApplicationAuthenticator;
 import com.loadpilot.backend.service.execution.ResolvedAuth;
@@ -32,6 +33,13 @@ public class ApplicationAuthSupport {
     private static final Pattern LINE_BREAK = Pattern.compile("[\\r\\n\\x00]");
     static final String FORM_BODY_MESSAGE = "Pour un formulaire, indiquez un objet JSON aux valeurs simples (ex : {\"username\": \"…\"}).";
     static final String LOGIN_PAGE_MESSAGE = "La page de connexion est un chemin de l'application, commençant par / (ex : /login).";
+    /** Portee OAuth2 (RFC 6749, 3.3) : valeurs separees par une espace, sans guillemet ni barre oblique inverse. */
+    private static final Pattern SCOPE = Pattern.compile("^[\\x21\\x23-\\x5B\\x5D-\\x7E]+( [\\x21\\x23-\\x5B\\x5D-\\x7E]+)*$");
+    static final String SCOPE_MESSAGE = "Portée invalide : valeurs séparées par des espaces, sans guillemet ni barre oblique inverse "
+            + "(ex : read write).";
+    static final String TOKEN_URL_MESSAGE = "Le point de jeton est une URL complète (https://…) ou un chemin de l'application "
+            + "commençant par / (ex : /oauth/token).";
+    static final String SECRET_FOR_NEW_SERVER_MESSAGE = "Le point de jeton a changé de serveur : saisissez de nouveau le secret du client.";
 
     private final ObjectMapper objectMapper;
     private final ApplicationAuthenticator authenticator;
@@ -167,6 +175,32 @@ public class ApplicationAuthSupport {
                         verificationPath, null, format, cookieName, loginPagePath,
                         Boolean.TRUE.equals(request.reloginEachIteration()) ? Boolean.TRUE : null);
             }
+            case OAUTH2_CLIENT_CREDENTIALS -> {
+                String tokenUrl = trim(request.tokenUrl());
+                String problem = tokenUrlProblem(tokenUrl);
+                if (problem != null) throw new LoadConfigurationException(problem);
+                String clientId = trim(request.clientId());
+                require(clientId, "Indiquez l'identifiant du client (client_id).");
+                requireSingleLine(clientId, "L'identifiant du client ne doit pas contenir de retour à la ligne.");
+                // Secret conserve seulement vers le meme serveur : il ne part jamais vers un point de jeton qui a change d'origine.
+                String clientSecret = notBlank(request.clientSecret()) ? request.clientSecret()
+                        : previous.tokenUrl() != null && origin(previous.tokenUrl()).equals(origin(tokenUrl)) ? previous.clientSecret() : null;
+                if (!notBlank(clientSecret) && notBlank(previous.clientSecret())) {
+                    throw new LoadConfigurationException(SECRET_FOR_NEW_SERVER_MESSAGE);
+                }
+                require(clientSecret, "Le secret du client est obligatoire.");
+                requireSingleLine(clientSecret, "Le secret du client ne doit pas contenir de retour à la ligne.");
+                String scope = normalizeScope(request.scope());
+                if (scope != null && !SCOPE.matcher(scope).matches()) throw new LoadConfigurationException(SCOPE_MESSAGE);
+                // Endpoint de verification facultatif (test de connexion, avec le jeton obtenu).
+                String verificationPath = trim(request.verificationPath());
+                if (verificationPath != null && WHITESPACE.matcher(verificationPath).find()) {
+                    throw new LoadConfigurationException("L'endpoint de vérification ne doit pas contenir d'espace.");
+                }
+                OAuthClientAuthMethod method = request.clientAuthMethod() == OAuthClientAuthMethod.CLIENT_SECRET_POST
+                        ? OAuthClientAuthMethod.CLIENT_SECRET_POST : null;
+                yield ApplicationAuthConfig.oauth2(tokenUrl, clientId, clientSecret.trim(), method, scope, verificationPath);
+            }
             case NONE -> throw new IllegalStateException("NONE traite plus haut.");
         };
         if (type == ApplicationAuthType.BEARER_TOKEN || type == ApplicationAuthType.API_KEY
@@ -205,7 +239,12 @@ public class ApplicationAuthSupport {
                 c.loginBodyFormat(),
                 c.sessionCookieName(),
                 c.loginPagePath(),
-                Boolean.TRUE.equals(c.reloginEachIteration()));
+                Boolean.TRUE.equals(c.reloginEachIteration()),
+                c.tokenUrl(),
+                c.clientId(),
+                notBlank(c.clientSecret()),
+                c.clientAuthMethod(),
+                c.scope());
     }
 
     /** Authentification et protection CSRF de l'application, pour une execution ou un test. */
@@ -222,7 +261,7 @@ public class ApplicationAuthSupport {
         if (application.getAuthType() == null) return null;
         ApplicationAuthConfig c = read(application.getAuthConfig());
         return switch (application.getAuthType()) {
-            case BEARER_TOKEN, BASIC -> "Authorization";
+            case BEARER_TOKEN, BASIC, OAUTH2_CLIENT_CREDENTIALS -> "Authorization";
             case API_KEY -> c.apiKeyLocation() == ApiKeyLocation.QUERY ? null : c.apiKeyName();
             case LOGIN_TOKEN -> c.tokenHeaderName() == null || c.tokenHeaderName().isBlank()
                     ? ApplicationAuthConfig.DEFAULT_TOKEN_HEADER : c.tokenHeaderName();
@@ -230,7 +269,10 @@ public class ApplicationAuthSupport {
         };
     }
 
-    /** Resout l'authentification (connexion comprise pour LOGIN_TOKEN ; mode Session : aucune, chaque VU se connecte). */
+    /**
+     * Resout l'authentification (connexion comprise pour LOGIN_TOKEN, demande de jeton pour OAuth2 ; mode Session : aucune,
+     * chaque VU se connecte).
+     */
     public ResolvedAuth resolve(Application application, long timeoutSeconds) {
         return authenticator.authenticate(toSpec(application), application.getUrl(), timeoutSeconds,
                 com.loadpilot.backend.service.http.NetworkProfile.of(application));
@@ -271,6 +313,45 @@ public class ApplicationAuthSupport {
 
     private static void requireSingleLine(String value, String message) {
         if (LINE_BREAK.matcher(value).find()) throw new LoadConfigurationException(message);
+    }
+
+    /** Point de jeton OAuth2 : URL http(s) complete sans identifiants, ou chemin de l'application ; message, ou null s'il est valide. */
+    static String tokenUrlProblem(String tokenUrl) {
+        if (tokenUrl == null) return "Indiquez le point de jeton (ex : https://auth.exemple.fr/oauth/token ou /oauth/token).";
+        if (WHITESPACE.matcher(tokenUrl).find()) return "Le point de jeton ne doit pas contenir d'espace.";
+        if (tokenUrl.contains("${")) return "Le point de jeton est une adresse fixe : les variables ${…} n'y sont pas acceptées.";
+        if (tokenUrl.startsWith("/") && !tokenUrl.startsWith("//")) return null;
+        java.net.URI uri;
+        try {
+            uri = new java.net.URI(tokenUrl);
+        } catch (java.net.URISyntaxException e) {
+            return TOKEN_URL_MESSAGE;
+        }
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(java.util.Locale.ROOT);
+        if (!(scheme.equals("http") || scheme.equals("https")) || uri.getHost() == null) return TOKEN_URL_MESSAGE;
+        if (uri.getRawUserInfo() != null) {
+            return "N'indiquez pas d'identifiants dans l'URL du point de jeton : utilisez l'identifiant et le secret du client.";
+        }
+        return null;
+    }
+
+    /** Serveur d'un point de jeton ("https://hote:port") ; chaine vide pour un chemin de l'application. */
+    static String origin(String tokenUrl) {
+        if (tokenUrl == null || tokenUrl.startsWith("/")) return "";
+        try {
+            java.net.URI uri = new java.net.URI(tokenUrl);
+            String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(java.util.Locale.ROOT);
+            int port = uri.getPort() >= 0 ? uri.getPort() : scheme.equals("https") ? 443 : 80;
+            return scheme + "://" + (uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT)) + ":" + port;
+        } catch (java.net.URISyntaxException e) {
+            return tokenUrl;
+        }
+    }
+
+    /** Portee saisie, espaces superflus retires ; null si vide. */
+    private static String normalizeScope(String scope) {
+        String trimmed = trim(scope);
+        return trimmed == null ? null : trimmed.replaceAll("\\s+", " ");
     }
 
     /** Objet JSON dont aucune valeur n'est un objet ou un tableau (champs d'un formulaire). */

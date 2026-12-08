@@ -21,6 +21,7 @@ import { BackendExecutionDetailResponse, BackendStepReportEntry } from '../types
 import { useExecutionMonitor } from '../context/ExecutionMonitorContext'
 import StepRequestsExplorer from './execution-detail/StepRequestsExplorer'
 import { RetentionNotice } from './execution-report/Retention'
+import { AuthTokenNotice } from './execution-report/AuthTokenNotice'
 import { CsrfNotice } from './execution-report/CsrfNotice'
 import { SessionNotice } from './execution-report/SessionNotice'
 import StressResultCard from '../components/StressResultCard'
@@ -272,6 +273,7 @@ function SpringExecutionDetail({ id }: { id: string }) {
       </div>
 
       <RetentionNotice retention={execution.retention} />
+      <AuthTokenNotice token={execution.authToken} stress={execution.loadMode === 'STRESS'} />
       <CsrfNotice csrf={execution.csrf} stress={execution.loadMode === 'STRESS'} />
       <SessionNotice session={execution.session} stress={execution.loadMode === 'STRESS'} />
       <StepRequestsExplorer

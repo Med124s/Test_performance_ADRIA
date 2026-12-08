@@ -30,6 +30,7 @@ public final class AuditSnapshots {
             case BASIC -> "Identifiant et mot de passe (Basic)";
             case LOGIN_TOKEN -> "Connexion auto";
             case SESSION_LOGIN -> "Session (cookies)";
+            case OAUTH2_CLIENT_CREDENTIALS -> "OAuth2 (Client Credentials)";
             default -> a.getAuthType().name();
         });
         m.put("Supervision CPU / RAM", a.getMonitoringType() == null ? null : switch (a.getMonitoringType()) {
@@ -68,7 +69,7 @@ public final class AuditSnapshots {
         } : null);
         m.put("Jeton CSRF : portée", csrf && a.getCsrfScope() != null ? switch (a.getCsrfScope()) {
             case VIRTUAL_USER -> "Par utilisateur virtuel";
-            case SHARED -> "Partagée (session de la Connexion auto)";
+            case SHARED -> "Partagée (jeton de la Connexion auto ou d’OAuth2)";
         } : null);
         m.put("Jeton CSRF : connexion", csrf && Boolean.TRUE.equals(a.getCsrfLogin()) ? "Envoyé aussi à la connexion" : null);
         return m;

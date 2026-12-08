@@ -54,13 +54,17 @@ describe('Protection CSRF : modèle', () => {
     expect(authHeaderOf({ ...LOGIN, tokenHeaderName: '' })).toBe('Authorization')
     expect(validateCsrfForm(enabled({ headerName: 'x-api-key' }), apiKey).headerName).toMatch(/porte déjà l'authentification/)
 
-    // Hors Connexion auto, la portée partagée n'est pas proposée : la portée par utilisateur virtuel est retenue, sans erreur.
+    // Hors Connexion auto et OAuth2, la portée partagée n'est pas proposée : la portée par utilisateur virtuel est retenue, sans erreur.
     for (const type of ['NONE', 'BEARER_TOKEN', 'API_KEY', 'BASIC', 'SESSION_LOGIN'] as const) {
       expect(validateCsrfForm(enabled({ scope: 'SHARED' }), { ...apiKey, type })).toEqual({})
       expect(csrfFormToRequest(enabled({ scope: 'SHARED' }), type).scope).toBe('VIRTUAL_USER')
     }
-    expect(validateCsrfForm(enabled({ scope: 'SHARED' }), LOGIN)).toEqual({})
-    expect(csrfFormToRequest(enabled({ scope: 'SHARED' }), 'LOGIN_TOKEN').scope).toBe('SHARED')
+    for (const type of ['LOGIN_TOKEN', 'OAUTH2_CLIENT_CREDENTIALS'] as const) {
+      expect(validateCsrfForm(enabled({ scope: 'SHARED' }), { ...LOGIN, type })).toEqual({})
+      expect(csrfFormToRequest(enabled({ scope: 'SHARED' }), type).scope).toBe('SHARED')
+    }
+    // OAuth2 : le jeton part dans Authorization, réservé à l'authentification.
+    expect(authHeaderOf({ ...NO_AUTH, type: 'OAUTH2_CLIENT_CREDENTIALS' })).toBe('Authorization')
     // Double-submit : le cookie est propre à chaque utilisateur virtuel.
     expect(validateCsrfForm(enabled({ scope: 'SHARED', tokenSource: 'COOKIE', tokenLocation: 'XSRF-TOKEN' }), LOGIN).scope)
       .toMatch(/suit les cookies de chaque utilisateur virtuel/)
@@ -68,7 +72,8 @@ describe('Protection CSRF : modèle', () => {
 })
 
 describe('Protection CSRF : formulaire', () => {
-  const renderFields = (value: CsrfForm, onChange = vi.fn(), authType: 'NONE' | 'LOGIN_TOKEN' | 'SESSION_LOGIN' = 'NONE') => {
+  const renderFields = (value: CsrfForm, onChange = vi.fn(),
+    authType: 'NONE' | 'LOGIN_TOKEN' | 'SESSION_LOGIN' | 'OAUTH2_CLIENT_CREDENTIALS' = 'NONE') => {
     render(<CsrfFields value={value} onChange={onChange} errors={validateCsrfForm(value, { ...NO_AUTH, type: authType })} showErrors
       authType={authType} baseUrl="http://localhost:8888/" />)
     return onChange
@@ -100,17 +105,21 @@ describe('Protection CSRF : formulaire', () => {
     expect(onChange).toHaveBeenLastCalledWith(enabled({ tokenSource: 'HTML', tokenLocation: 'meta[name=_csrf]::attr(value)' }))
   })
 
-  it('portée partagée proposée avec la Connexion auto seulement', () => {
+  it('portée partagée proposée avec la Connexion auto et OAuth2 seulement', () => {
     const onChange = renderFields(enabled(), vi.fn(), 'LOGIN_TOKEN')
-    fireEvent.click(screen.getByRole('radio', { name: 'Partagée (Connexion auto)' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Partagée' }))
     expect(onChange).toHaveBeenLastCalledWith(enabled({ scope: 'SHARED' }))
-    expect(screen.queryByText(/n’est proposée qu’avec la Connexion auto/)).toBeNull()
+    expect(screen.queryByText(/n’est proposée qu’avec la Connexion auto ou OAuth2/)).toBeNull()
+    cleanup()
+    renderFields(enabled({ scope: 'SHARED' }), vi.fn(), 'OAUTH2_CLIENT_CREDENTIALS')
+    expect(screen.getByRole('radio', { name: 'Partagée' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByText(/lié au jeton de l’application \(Connexion auto ou OAuth2\)/)).toBeInTheDocument()
     cleanup()
     // Même avec « partagée » saisie avant de changer d'authentification : absente, sans message d'erreur.
     renderFields(enabled({ scope: 'SHARED' }))
-    expect(screen.queryByRole('radio', { name: 'Partagée (Connexion auto)' })).toBeNull()
+    expect(screen.queryByRole('radio', { name: 'Partagée' })).toBeNull()
     expect(screen.getByRole('radio', { name: 'Par utilisateur virtuel' })).toHaveAttribute('aria-checked', 'true')
-    expect(screen.getByText(/La portée partagée n’est proposée qu’avec la Connexion auto/)).toBeInTheDocument()
+    expect(screen.getByText(/La portée partagée n’est proposée qu’avec la Connexion auto ou OAuth2/)).toBeInTheDocument()
     expect(screen.queryByText(/choisissez/)).toBeNull()
   })
 
@@ -128,7 +137,7 @@ describe('Protection CSRF : formulaire', () => {
 
   it('mode Session : portée partagée absente, sans message d’erreur', () => {
     renderFields(enabled({ scope: 'SHARED' }), vi.fn(), 'SESSION_LOGIN')
-    expect(screen.queryByRole('radio', { name: 'Partagée (Connexion auto)' })).toBeNull()
+    expect(screen.queryByRole('radio', { name: 'Partagée' })).toBeNull()
     expect(screen.getByRole('radio', { name: 'Par utilisateur virtuel' })).toHaveAttribute('aria-checked', 'true')
     expect(screen.queryByText(/choisissez/)).toBeNull()
   })

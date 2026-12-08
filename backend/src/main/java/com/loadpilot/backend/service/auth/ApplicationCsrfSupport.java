@@ -158,16 +158,17 @@ public class ApplicationCsrfSupport {
     }
 
     /**
-     * Portee partagee : seulement avec la Connexion auto ; connexion protegee : seulement en mode Session ; l'en-tete du
-     * jeton ne doit pas etre celui de l'authentification.
+     * Portee partagee : seulement avec la Connexion auto ou OAuth2 (jeton partage) ; connexion protegee : seulement en mode
+     * Session ; l'en-tete du jeton ne doit pas etre celui de l'authentification.
      */
     private void checkAgainstAuth(CsrfScope scope, String headerName, boolean login, Application application) {
         if (scope == CsrfScope.SHARED && application.getAuthType() == ApplicationAuthType.SESSION_LOGIN) {
             throw new LoadConfigurationException(SHARED_WITH_SESSION_MESSAGE);
         }
-        if (scope == CsrfScope.SHARED && application.getAuthType() != ApplicationAuthType.LOGIN_TOKEN) {
-            throw new LoadConfigurationException("La portée « partagée » du jeton CSRF suit la session de la Connexion auto : "
-                    + "choisissez la Connexion auto comme authentification, ou la portée « par utilisateur virtuel ».");
+        if (scope == CsrfScope.SHARED && application.getAuthType() != ApplicationAuthType.LOGIN_TOKEN
+                && application.getAuthType() != ApplicationAuthType.OAUTH2_CLIENT_CREDENTIALS) {
+            throw new LoadConfigurationException("La portée « partagée » du jeton CSRF suit le jeton de la Connexion auto ou d'OAuth2 : "
+                    + "choisissez l'une de ces authentifications, ou la portée « par utilisateur virtuel ».");
         }
         if (login && application.getAuthType() != ApplicationAuthType.SESSION_LOGIN) {
             throw new LoadConfigurationException(LOGIN_WITHOUT_SESSION_MESSAGE);

@@ -14,6 +14,7 @@ import StressResultCard from '../components/StressResultCard'
 import StressSeriesPanel from '../components/StressSeriesPanel'
 import ExtremesPanel from './execution-report/ExtremesPanel'
 import { KeepToggle, RetentionNotice } from './execution-report/Retention'
+import { AuthTokenNotice } from './execution-report/AuthTokenNotice'
 import { CsrfNotice } from './execution-report/CsrfNotice'
 import { SessionNotice } from './execution-report/SessionNotice'
 import { saveBlob } from '../utils/download'
@@ -161,6 +162,7 @@ function SpringExecutionReport({ id }: { id: string }) {
       </div>
 
       <RetentionNotice retention={report.retention} />
+      <AuthTokenNotice token={report.authToken} stress={!!report.stress} />
       <CsrfNotice csrf={report.csrf} stress={!!report.stress} />
       <SessionNotice session={report.session} stress={!!report.stress} />
 

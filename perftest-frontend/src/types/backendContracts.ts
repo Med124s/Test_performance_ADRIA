@@ -136,6 +136,9 @@ export interface BackendIntegrations {
 
 /** Authentification appliquée à toutes les requêtes vers l'application. */
 export type BackendApplicationAuthType = 'NONE' | 'BEARER_TOKEN' | 'API_KEY' | 'BASIC' | 'LOGIN_TOKEN' | 'SESSION_LOGIN'
+  | 'OAUTH2_CLIENT_CREDENTIALS'
+/** OAuth2 : client authentifié dans l'en-tête Basic (défaut) ou dans le corps du formulaire. */
+export type BackendOAuthClientAuthMethod = 'CLIENT_SECRET_BASIC' | 'CLIENT_SECRET_POST'
 /** Mode Session : corps de connexion JSON (défaut) ou formulaire (champs du JSON envoyés en application/x-www-form-urlencoded). */
 export type BackendLoginBodyFormat = 'JSON' | 'FORM'
 export type BackendApiKeyLocation = 'HEADER' | 'QUERY'
@@ -170,6 +173,12 @@ export interface BackendApplicationAuthRequest {
   sessionCookieName?: string | null
   loginPagePath?: string | null
   reloginEachIteration?: boolean | null
+  /** OAUTH2_CLIENT_CREDENTIALS : point de jeton (URL absolue ou chemin), client, secret (vide en mise à jour = conservé vers le même serveur), portée. */
+  tokenUrl?: string | null
+  clientId?: string | null
+  clientSecret?: string | null
+  clientAuthMethod?: BackendOAuthClientAuthMethod | null
+  scope?: string | null
 }
 
 /** Vue sans secret : seulement des indications "configuré". */
@@ -194,6 +203,12 @@ export interface BackendApplicationAuthResponse {
   sessionCookieName?: string | null
   loginPagePath?: string | null
   reloginEachIteration?: boolean
+  /** OAUTH2_CLIENT_CREDENTIALS : clientAuthMethod null = Basic. */
+  tokenUrl?: string | null
+  clientId?: string | null
+  clientSecretConfigured?: boolean
+  clientAuthMethod?: BackendOAuthClientAuthMethod | null
+  scope?: string | null
 }
 
 export interface BackendApplicationRequest {
@@ -989,12 +1004,22 @@ export interface BackendExecutionReportResponse {
   csrf?: BackendCsrfCounters | null
   /** Mode Session : connexions des utilisateurs virtuels ; null/absent dans les autres modes. */
   session?: BackendSessionCounters | null
+  /** Connexion auto, OAuth2 : demandes de jeton ; null/absent pour les autres authentifications. */
+  authToken?: BackendAuthTokenCounters | null
 }
 
 /** Protection CSRF pendant une exécution, hors résultats : récupérations du jeton, récupérations sans jeton, renouvellements après un 403. */
 export interface BackendCsrfCounters {
   fetches: number
   failures: number
+  renewals: number
+}
+
+/** Jeton de l'application (Connexion auto, OAuth2) pendant une exécution, hors résultats : demandes de jeton (la première comprise), échouées, renouvellements avant expiration et après un refus 401. */
+export interface BackendAuthTokenCounters {
+  requests: number
+  failures: number
+  earlyRenewals: number
   renewals: number
 }
 
@@ -1041,6 +1066,8 @@ export interface BackendExecutionDetailResponse extends BackendExecutionResponse
   csrf?: BackendCsrfCounters | null
   /** Mode Session : connexions des utilisateurs virtuels ; null/absent dans les autres modes. */
   session?: BackendSessionCounters | null
+  /** Connexion auto, OAuth2 : demandes de jeton ; null/absent pour les autres authentifications. */
+  authToken?: BackendAuthTokenCounters | null
 }
 
 

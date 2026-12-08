@@ -920,6 +920,9 @@ function Applications() {
                     {editingApp.auth?.type === 'BASIC' && editingApp.auth.username && (
                       <span style={{ color: 'var(--pt-text-muted)' }}> — {editingApp.auth.username}</span>
                     )}
+                    {editingApp.auth?.type === 'OAUTH2_CLIENT_CREDENTIALS' && editingApp.auth.clientId && (
+                      <span style={{ color: 'var(--pt-text-muted)' }}> — client {editingApp.auth.clientId}, POST {editingApp.auth.tokenUrl}</span>
+                    )}
                   </div>
                 </div>
                 <div className="col-12">

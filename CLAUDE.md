@@ -66,7 +66,7 @@ cd perftest-frontend; npm test; npm run build   # tests et build frontend
 - **Protection CSRF d'une application** (`ApplicationCsrfSupport`, `CsrfProtection`) :
   - endpoint fixe (GET, sans variable) ; jeton lu dans un en-tête, un cookie, le JSON ou le HTML, envoyé dans un en-tête ;
   - écritures par défaut, ou toutes les requêtes ; seulement vers l'origine de l'application ;
-  - portée par utilisateur virtuel (défaut) ou partagée (Connexion auto seulement, pas avec la source Cookie) ; « Partagée » invisible dans l'interface pour les autres authentifications (portée par VU envoyée, choix gardé pour un retour à la Connexion auto), refusée par le serveur ; à réafficher pour OAuth2 Client Credentials s'il est repris ;
+  - portée par utilisateur virtuel (défaut) ou partagée (Connexion auto et OAuth2 Client Credentials seulement, pas avec la source Cookie ; liée au jeton de l'application, récupérée de nouveau après chaque renouvellement) ; « Partagée » invisible dans l'interface pour les autres authentifications (portée par VU envoyée, choix gardé pour un retour à l'un de ces modes), refusée par le serveur ;
   - 403 avec le jeton → jeton renouvelé, un seul nouvel essai ; 401 traité avant ;
   - requêtes de récupération hors résultats, comptées sur l'exécution (`csrf_fetches`, `csrf_failures`, `csrf_renewals`) et signalées, y compris en mode stress ;
   - connexion protégée (case « Envoyer aussi le jeton à la connexion », `application.csrf_login`) : mode Session seulement ; jeton récupéré avec les cookies du VU juste avant la connexion, jamais réutilisé ensuite ; pas de nouvel essai après un 403 de la connexion ;
@@ -82,7 +82,17 @@ cd perftest-frontend; npm test; npm run build   # tests et build frontend
   - portée par VU réservée au mode Session (Connexion auto inchangée : un jeton partagé) ; portée CSRF « partagée » non proposée en mode Session ;
   - test de connexion : connexion sans variables de scénario (identifiants fixes), endpoint de vérification facultatif appelé avec les cookies de la session ;
   - démo : banking-test-api, `POST /session/login`, cookie `BANK_SESSION`, `SESSION_TTL_SECONDS` (durée de vie fixe depuis la connexion), `SESSION_EXPIRED=redirect`, `CSRF_LOGIN=1` ;
-  - OAuth2 (Client Credentials, Password, `refresh_token`) étudié mais reporté, sans besoin confirmé ; Authorization Code exclu.
+- **OAuth2 Client Credentials** (`authType = OAUTH2_CLIENT_CREDENTIALS`, « OAuth2 » dans l'interface ; `ApplicationAuthenticator.requestToken`, `RenewableApplicationAuth` ; démo : `docs/demo/GUIDE_DEMO_OAUTH2.md`) :
+  - point de jeton : URL http(s) absolue (serveur d'autorisation) ou chemin de l'application ; ni variable ni identifiants dans l'URL ;
+  - POST en formulaire, `grant_type=client_credentials`, `scope` facultatif ; client en `client_secret_basic` (défaut, identifiant et secret encodés en formulaire avant le Base64) ou `client_secret_post` ; redirections non suivies ;
+  - réponse : `access_token` obligatoire, `token_type` Bearer ou absent, `expires_in` facultatif ; erreurs OAuth2 (`error`, `error_description`) reprises dans le message ;
+  - un jeton partagé par tous les VUs, `Authorization: Bearer`, `${authToken}` ; renouvellement anticipé à 90 % de la durée de vie, au plus 30 s avant l'expiration, par un seul VU (les autres gardent le jeton valide) ; échec → jeton gardé, nouvel essai 5 s plus tard ; sans `expires_in`, sur 401 seulement ; 401 → nouveau jeton, un seul nouvel essai ;
+  - demandes de jeton hors résultats, comptées pour OAuth2 et pour la Connexion auto (`auth_token_requests`, `auth_token_failures`, `auth_token_early_renewals`, `auth_token_renewals`), signalées dans le détail, le rapport et le PDF ;
+  - premier jeton refusé → « Échouée », sans résultat ;
+  - test de connexion : demande de jeton, puis endpoint de vérification facultatif (sans jeton 401/403, avec jeton 2xx) ;
+  - secret du client chiffré ; laissé vide en modification, conservé seulement si le point de jeton reste sur le même serveur (schéma, hôte, port) ;
+  - reportés : flux Password et `refresh_token` (lot 6), paramètres supplémentaires (`audience`), authentification du client par JWT ou mTLS ; Authorization Code exclu ;
+  - démo : banking-test-api, `POST /oauth/token`, client `loadpilot-demo` (`OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET`), `OAUTH_TOKEN_TTL_SECONDS` (300 par défaut), portées `banking:read banking:write`.
 - **Journal d'audit** : 365 jours ; événements Keycloak : 365 jours.
 - **Migration de Keycloak vers PostgreSQL** :
   - validée mais pas encore faite : Keycloak tourne en `start-dev` avec H2 dans son conteneur ;

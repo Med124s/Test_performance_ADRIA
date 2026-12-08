@@ -136,7 +136,8 @@ function ScenarioWizard({ mode = 'create' }: { mode?: 'create' | 'edit' }) {
 
   const application = applications.find((a) => a.id === info.applicationId)
   const baseUrl = application?.url ?? ''
-  const authTokenAvailable = application?.auth?.type === 'LOGIN_TOKEN'
+  // ${authToken} : jeton de la Connexion auto ou d'OAuth2.
+  const authTokenAvailable = application?.auth?.type === 'LOGIN_TOKEN' || application?.auth?.type === 'OAUTH2_CLIENT_CREDENTIALS'
 
   const infoErrors = useMemo(() => validateInfo(info), [info])
   const csvError = validateCsv(info.csvData)

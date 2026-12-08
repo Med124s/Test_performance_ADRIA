@@ -117,7 +117,7 @@ public class StepTestRunner {
             resolvedAuth = authenticator.authenticate(authSpec, plan.applicationBaseUrl(), defaultTimeoutSeconds, plan.network());
             secrets.addAll(resolvedSecrets(resolvedAuth));
             variables = new VariableContext(plan.scenarioVariables(), resolvedAuth.token());
-            authResult = new AuthResult(authType(authSpec), true, describeAuth(authSpec), elapsedMs(authStartedAt));
+            authResult = new AuthResult(authType(authSpec), true, describeAuth(authSpec, resolvedAuth), elapsedMs(authStartedAt));
         } catch (ApplicationAuthenticationException e) {
             authResult = new AuthResult(authType(authSpec), false,
                     "Authentification de l'application échouée : " + TestRunMasking.maskSecrets(e.getMessage(), secrets) + ".",
@@ -143,7 +143,7 @@ public class StepTestRunner {
             SessionLogin.Attempt login = session.login(notFollowing, following, cookies, context::get);
             if (!login.ok()) resolvedAuth = null;
             authResult = login.ok()
-                    ? new AuthResult(authType(authSpec), true, describeAuth(authSpec), elapsedMs(authStartedAt))
+                    ? new AuthResult(authType(authSpec), true, describeAuth(authSpec, resolvedAuth), elapsedMs(authStartedAt))
                     : new AuthResult(authType(authSpec), false,
                             "Authentification de l'application échouée : " + TestRunMasking.maskSecrets(login.error(), secrets) + ".",
                             elapsedMs(authStartedAt));
@@ -473,6 +473,7 @@ public class StepTestRunner {
         if (c.token() != null) secrets.add(c.token());
         if (c.apiKeyValue() != null) secrets.add(c.apiKeyValue());
         if (c.password() != null) secrets.add(c.password());
+        if (c.clientSecret() != null) secrets.add(c.clientSecret());
         secrets.addAll(TestRunMasking.sensitiveJsonValues(c.loginBody()));
         return secrets;
     }
@@ -493,7 +494,7 @@ public class StepTestRunner {
         return spec.type() == null ? "NONE" : spec.type().name();
     }
 
-    private static String describeAuth(ApplicationAuthSpec spec) {
+    private static String describeAuth(ApplicationAuthSpec spec, ResolvedAuth resolved) {
         ApplicationAuthConfig c = spec.config();
         if (spec.isNone()) return "Aucune authentification configurée sur l'application.";
         return switch (spec.type()) {
@@ -506,6 +507,9 @@ public class StepTestRunner {
             case BASIC -> "Authentification Basic ajoutée à chaque requête.";
             case SESSION_LOGIN -> "Session ouverte : connexion via POST " + c.loginPath()
                     + " (cookies de session renvoyés automatiquement à chaque requête).";
+            case OAUTH2_CLIENT_CREDENTIALS -> "Jeton OAuth2 obtenu (Client Credentials) via POST " + c.tokenUrl()
+                    + (resolved.lifetime() != null ? ", valable " + resolved.lifetime().toSeconds() + " s" : ", durée de vie non indiquée")
+                    + " (partagé par tous les utilisateurs virtuels, renouvelé avant expiration et après un 401, disponible dans ${authToken}).";
             case NONE -> "Aucune authentification configurée sur l'application.";
         };
     }

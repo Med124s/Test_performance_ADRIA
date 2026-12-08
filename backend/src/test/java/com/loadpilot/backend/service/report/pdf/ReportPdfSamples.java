@@ -74,7 +74,7 @@ final class ReportPdfSamples {
                 base.applicationName(), base.status(), base.startedAt(), base.finishedAt(), base.duration(), stress.message(), 64, 0, null, null,
                 base.triggeredByUsername(), 0, base.statistics(), base.steps(), base.errors(), null, base.retention(),
                 com.loadpilot.backend.enums.LoadMode.STRESS, stress, null,
-                new com.loadpilot.backend.dto.response.CsrfCountersResponse(1200, 0, 0), null);
+                new com.loadpilot.backend.dto.response.CsrfCountersResponse(1200, 0, 0), null, null);
         return new ReportPdfWriter.Data(r, timeline(), "Point de rupture : 182 req/s", ZONE, Instant.parse("2026-10-21T10:15:00Z"));
     }
 

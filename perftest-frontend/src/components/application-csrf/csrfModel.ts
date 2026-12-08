@@ -49,7 +49,7 @@ export const CSRF_METHODS_LABELS: Record<BackendCsrfMethods, string> = {
 
 export const CSRF_SCOPE_LABELS: Record<BackendCsrfScope, string> = {
   VIRTUAL_USER: 'Par utilisateur virtuel',
-  SHARED: 'Partagée (Connexion auto)',
+  SHARED: 'Partagée',
 }
 
 export function csrfFormFromResponse(c: BackendCsrfResponse | undefined | null): CsrfForm {
@@ -67,12 +67,15 @@ export function csrfFormFromResponse(c: BackendCsrfResponse | undefined | null):
   }
 }
 
+/** Authentifications à jeton partagé : seules à proposer la portée partagée du jeton CSRF, qui suit ce jeton. */
+export const SHARED_SCOPE_AUTH_TYPES: BackendApplicationAuthType[] = ['LOGIN_TOKEN', 'OAUTH2_CLIENT_CREDENTIALS']
+
 /**
- * Portée retenue : la portée partagée suit la session de la Connexion auto, seul mode où elle est proposée ;
- * dans les autres modes, toujours par utilisateur virtuel (le choix saisi est gardé pour un retour à la Connexion auto).
+ * Portée retenue : la portée partagée suit le jeton de la Connexion auto ou d'OAuth2, seuls modes où elle est proposée ;
+ * dans les autres modes, toujours par utilisateur virtuel (le choix saisi est gardé pour un retour à l'un de ces modes).
  */
 export function csrfScopeOf(f: Pick<CsrfForm, 'scope'>, authType?: BackendApplicationAuthType): BackendCsrfScope {
-  return authType === 'LOGIN_TOKEN' ? f.scope : 'VIRTUAL_USER'
+  return authType && SHARED_SCOPE_AUTH_TYPES.includes(authType) ? f.scope : 'VIRTUAL_USER'
 }
 
 /** Requête ; la connexion protégée n'est envoyée qu'en mode Session (case masquée dans les autres modes). */
@@ -117,6 +120,7 @@ export function authHeaderOf(auth: Pick<AuthForm, 'type' | 'apiKeyLocation' | 'a
     case 'BASIC': return 'Authorization'
     case 'API_KEY': return auth.apiKeyLocation === 'QUERY' ? null : auth.apiKeyName.trim() || null
     case 'LOGIN_TOKEN': return auth.tokenHeaderName.trim() || 'Authorization'
+    case 'OAUTH2_CLIENT_CREDENTIALS': return 'Authorization'
     default: return null
   }
 }
@@ -172,7 +176,7 @@ export function validateCsrfForm(f: CsrfForm, auth: Pick<AuthForm, 'type' | 'api
     errors.headerName = `L'en-tête « ${header} » porte déjà l'authentification de l'application : choisissez un autre en-tête pour le jeton CSRF.`
   }
 
-  // Hors Connexion auto, la portée est toujours par utilisateur virtuel : seul le jeton en cookie reste à refuser.
+  // Hors Connexion auto et OAuth2, la portée est toujours par utilisateur virtuel : seul le jeton en cookie reste à refuser.
   if (csrfScopeOf(f, auth.type) === 'SHARED' && f.tokenSource === 'COOKIE') {
     errors.scope = 'Un jeton CSRF lu dans un cookie suit les cookies de chaque utilisateur virtuel : '
       + 'choisissez la portée « par utilisateur virtuel ».'

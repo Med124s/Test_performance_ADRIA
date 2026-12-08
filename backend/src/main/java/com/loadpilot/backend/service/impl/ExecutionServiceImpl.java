@@ -468,7 +468,8 @@ public class ExecutionServiceImpl implements ExecutionService {
                 toDouble(ThroughputCalculator.compute(executed(execution), execution.activeDurationMs())),
                 toDouble(PerformanceAggregates.errorRate(failed(execution), executed(execution))), base.loadMode(), base.stress(),
                 base.series(), com.loadpilot.backend.mapper.MapperSupport.executionCsrf(execution),
-                com.loadpilot.backend.mapper.MapperSupport.executionSession(execution));
+                com.loadpilot.backend.mapper.MapperSupport.executionSession(execution),
+                com.loadpilot.backend.mapper.MapperSupport.executionAuthToken(execution));
     }
 
     private static int executed(Execution e) {
@@ -950,7 +951,8 @@ public class ExecutionServiceImpl implements ExecutionService {
                 com.loadpilot.backend.mapper.MapperSupport.executionStress(execution),
                 com.loadpilot.backend.mapper.MapperSupport.executionSeries(execution),
                 com.loadpilot.backend.mapper.MapperSupport.executionCsrf(execution),
-                com.loadpilot.backend.mapper.MapperSupport.executionSession(execution));
+                com.loadpilot.backend.mapper.MapperSupport.executionSession(execution),
+                com.loadpilot.backend.mapper.MapperSupport.executionAuthToken(execution));
     }
 
     /** Seuils copies au lancement et leur resultat ; null pour une execution sans seuils. */

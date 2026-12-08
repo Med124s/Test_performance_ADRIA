@@ -252,6 +252,12 @@ public class ExecutionTransactionHelper {
             execution.setSessionLoginFailures(outcome.session().failures());
             execution.setSessionRenewals(outcome.session().renewals());
         }
+        if (outcome.token() != null) {
+            execution.setAuthTokenRequests(outcome.token().requests());
+            execution.setAuthTokenFailures(outcome.token().failures());
+            execution.setAuthTokenEarlyRenewals(outcome.token().earlyRenewals());
+            execution.setAuthTokenRenewals(outcome.token().renewals());
+        }
 
         // Compteurs relus en base.
         executionStepResultRepository.flush();

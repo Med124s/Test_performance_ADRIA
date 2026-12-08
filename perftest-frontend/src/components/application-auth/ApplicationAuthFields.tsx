@@ -5,6 +5,7 @@ import {
   BackendApplicationAuthType,
   BackendCaptureSource,
   BackendLoginBodyFormat,
+  BackendOAuthClientAuthMethod,
 } from '../../types/backendContracts'
 import { headerCaptureProblem, isSetCookie, joinHeaderCapture, splitHeaderCapture } from '../../utils/headerCapture'
 import InfoTip from '../InfoTip'
@@ -33,10 +34,16 @@ export interface AuthForm {
   sessionCookieName: string
   loginPagePath: string
   reloginEachIteration: boolean
+  /** OAuth2 Client Credentials : point de jeton (URL absolue ou chemin de l'application), client, secret, portée. */
+  tokenUrl: string
+  clientId: string
+  clientSecret: string
+  clientAuthMethod: BackendOAuthClientAuthMethod
+  scope: string
 }
 
 /** Champs texte du formulaire (longueurs et champs envoyés). */
-type AuthTextField = Exclude<keyof AuthForm, 'reloginEachIteration'>
+type AuthTextField = Exclude<keyof AuthForm, 'reloginEachIteration' | 'clientAuthMethod'>
 
 export const EMPTY_AUTH_FORM: AuthForm = {
   type: 'NONE',
@@ -57,6 +64,11 @@ export const EMPTY_AUTH_FORM: AuthForm = {
   sessionCookieName: '',
   loginPagePath: '',
   reloginEachIteration: false,
+  tokenUrl: '',
+  clientId: '',
+  clientSecret: '',
+  clientAuthMethod: 'CLIENT_SECRET_BASIC',
+  scope: '',
 }
 
 /** Formulaire pré-rempli depuis la vue backend (sans secret). */
@@ -79,6 +91,10 @@ export function authFormFromResponse(auth: BackendApplicationAuthResponse | null
     sessionCookieName: auth.sessionCookieName ?? '',
     loginPagePath: auth.loginPagePath ?? '',
     reloginEachIteration: !!auth.reloginEachIteration,
+    tokenUrl: auth.tokenUrl ?? '',
+    clientId: auth.clientId ?? '',
+    clientAuthMethod: auth.clientAuthMethod === 'CLIENT_SECRET_POST' ? 'CLIENT_SECRET_POST' : 'CLIENT_SECRET_BASIC',
+    scope: auth.scope ?? '',
   }
 }
 
@@ -89,6 +105,41 @@ const JSON_PATH = /^(\$\.?)?(?:[A-Za-z0-9_-]+|\[\d{1,9}])(?:\[\d{1,9}])*(\.[A-Za
 const LINE_BREAK = /[\r\n\u0000]/
 export const FORM_BODY_MESSAGE = 'Pour un formulaire, indiquez un objet JSON aux valeurs simples (ex : {"username": "…"}).'
 export const LOGIN_PAGE_MESSAGE = "La page de connexion est un chemin de l'application, commençant par / (ex : /login)."
+/** Portée OAuth2 (RFC 6749, 3.3) : valeurs séparées par une espace, sans guillemet ni barre oblique inverse. */
+const SCOPE = /^[\x21\x23-\x5B\x5D-\x7E]+( [\x21\x23-\x5B\x5D-\x7E]+)*$/
+export const SCOPE_MESSAGE = 'Portée invalide : valeurs séparées par des espaces, sans guillemet ni barre oblique inverse (ex : read write).'
+export const TOKEN_URL_MESSAGE = "Le point de jeton est une URL complète (https://…) ou un chemin de l'application commençant par / (ex : /oauth/token)."
+export const SECRET_FOR_NEW_SERVER_MESSAGE = 'Le point de jeton a changé de serveur : saisissez de nouveau le secret du client.'
+
+/** Point de jeton OAuth2 : URL http(s) complète sans identifiants, ou chemin de l'application ; message, ou null s'il est valide. */
+export function tokenUrlProblem(raw: string): string | null {
+  const tokenUrl = raw.trim()
+  if (!tokenUrl) return 'Indiquez le point de jeton (ex : https://auth.exemple.fr/oauth/token ou /oauth/token).'
+  if (/\s/.test(tokenUrl)) return "Le point de jeton ne doit pas contenir d'espace."
+  if (tokenUrl.includes('${')) return "Le point de jeton est une adresse fixe : les variables ${…} n'y sont pas acceptées."
+  if (tokenUrl.startsWith('/') && !tokenUrl.startsWith('//')) return null
+  let url: URL
+  try {
+    url = new URL(tokenUrl)
+  } catch {
+    return TOKEN_URL_MESSAGE
+  }
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname) return TOKEN_URL_MESSAGE
+  if (url.username || url.password) return "N'indiquez pas d'identifiants dans l'URL du point de jeton : utilisez l'identifiant et le secret du client."
+  return null
+}
+
+/** Serveur d'un point de jeton (« https://hote:port ») ; chaîne vide pour un chemin de l'application. */
+function tokenOrigin(tokenUrl: string | null | undefined): string {
+  const value = (tokenUrl ?? '').trim()
+  if (!value || value.startsWith('/')) return ''
+  try {
+    const url = new URL(value)
+    return `${url.protocol}//${url.hostname.toLowerCase()}:${url.port || (url.protocol === 'https:' ? '443' : '80')}`
+  } catch {
+    return value
+  }
+}
 
 // Longueurs maximales de ApplicationAuthRequest.
 const MAX_LENGTH: Partial<Record<AuthTextField, [number, string]>> = {
@@ -105,6 +156,10 @@ const MAX_LENGTH: Partial<Record<AuthTextField, [number, string]>> = {
   verificationPath: [1000, "L'endpoint de verification ne doit pas depasser 1000 caracteres."],
   sessionCookieName: [255, 'Le nom du cookie de session ne doit pas depasser 255 caracteres.'],
   loginPagePath: [1000, 'La page de connexion ne doit pas depasser 1000 caracteres.'],
+  tokenUrl: [2000, 'Le point de jeton ne doit pas depasser 2000 caracteres.'],
+  clientId: [255, "L'identifiant du client ne doit pas depasser 255 caracteres."],
+  clientSecret: [4000, 'Le secret du client ne doit pas depasser 4000 caracteres.'],
+  scope: [1000, 'La portee ne doit pas depasser 1000 caracteres.'],
 }
 
 /** Types dont le test de connectivité vérifie les identifiants sur un endpoint protégé. */
@@ -118,6 +173,7 @@ const FIELDS_BY_TYPE: Record<BackendApplicationAuthType, AuthTextField[]> = {
   BASIC: ['username', 'password', 'verificationPath'],
   LOGIN_TOKEN: ['loginPath', 'loginBody', 'tokenJsonPath', 'tokenHeaderName', 'tokenPrefix'],
   SESSION_LOGIN: ['loginPath', 'loginBody', 'sessionCookieName', 'loginPagePath', 'verificationPath'],
+  OAUTH2_CLIENT_CREDENTIALS: ['tokenUrl', 'clientId', 'clientSecret', 'scope', 'verificationPath'],
 }
 
 /** Objet JSON dont aucune valeur n'est un objet ou un tableau (champs d'un formulaire). */
@@ -131,21 +187,27 @@ function isFlatObject(text: string): boolean {
   }
 }
 
-/** Secret déjà enregistré pour ce type (champ vide = conservé). */
-function storedSecret(existing: BackendApplicationAuthResponse | null | undefined, form: AuthForm, field: 'token' | 'apiKeyValue' | 'password' | 'loginBody'): boolean {
+type SecretField = 'token' | 'apiKeyValue' | 'password' | 'loginBody' | 'clientSecret'
+
+/**
+ * Secret déjà enregistré pour ce type (champ vide = conservé) ; le secret du client OAuth2 n'est conservé que vers le
+ * même serveur de jeton.
+ */
+function storedSecret(existing: BackendApplicationAuthResponse | null | undefined, form: AuthForm, field: SecretField): boolean {
   if (!existing || existing.type !== form.type) return false
   return {
     token: existing.tokenConfigured,
     apiKeyValue: existing.apiKeyValueConfigured,
     password: existing.passwordConfigured,
     loginBody: existing.loginBodyConfigured,
+    clientSecret: !!existing.clientSecretConfigured && tokenOrigin(existing.tokenUrl) === tokenOrigin(form.tokenUrl),
   }[field]
 }
 
 /** Validation du formulaire : mêmes règles et messages que ApplicationAuthSupport (backend). */
 export function validateAuthForm(form: AuthForm, existing?: BackendApplicationAuthResponse | null): Partial<Record<keyof AuthForm, string>> {
   const errors: Partial<Record<keyof AuthForm, string>> = {}
-  const missing = (field: 'token' | 'apiKeyValue' | 'password' | 'loginBody') =>
+  const missing = (field: SecretField) =>
     !form[field].trim() && !storedSecret(existing, form, field)
   const set = (field: keyof AuthForm, message: string) => {
     if (!errors[field]) errors[field] = message
@@ -219,6 +281,21 @@ export function validateAuthForm(form: AuthForm, existing?: BackendApplicationAu
       if (/\s/.test(form.verificationPath.trim())) set('verificationPath', "L'endpoint de vérification ne doit pas contenir d'espace.")
       break
     }
+    case 'OAUTH2_CLIENT_CREDENTIALS': {
+      const tokenUrl = tokenUrlProblem(form.tokenUrl)
+      if (tokenUrl) set('tokenUrl', tokenUrl)
+      const clientId = form.clientId.trim()
+      if (!clientId) set('clientId', "Indiquez l'identifiant du client (client_id).")
+      else if (LINE_BREAK.test(clientId)) set('clientId', "L'identifiant du client ne doit pas contenir de retour à la ligne.")
+      if (missing('clientSecret')) {
+        set('clientSecret', existing?.type === form.type && existing.clientSecretConfigured
+          ? SECRET_FOR_NEW_SERVER_MESSAGE : 'Le secret du client est obligatoire.')
+      } else if (LINE_BREAK.test(form.clientSecret)) set('clientSecret', 'Le secret du client ne doit pas contenir de retour à la ligne.')
+      const scope = form.scope.trim().replace(/\s+/g, ' ')
+      if (scope && !SCOPE.test(scope)) set('scope', SCOPE_MESSAGE)
+      if (/\s/.test(form.verificationPath.trim())) set('verificationPath', "L'endpoint de vérification ne doit pas contenir d'espace.")
+      break
+    }
   }
   if (CREDENTIAL_CHECK_TYPES.includes(form.type)) {
     const verificationPath = form.verificationPath.trim()
@@ -259,6 +336,16 @@ export function authFormToRequest(form: AuthForm): BackendApplicationAuthRequest
         verificationPath: opt(form.verificationPath),
         reloginEachIteration: form.reloginEachIteration,
       }
+    case 'OAUTH2_CLIENT_CREDENTIALS':
+      return {
+        type: form.type,
+        tokenUrl: opt(form.tokenUrl),
+        clientId: opt(form.clientId),
+        clientSecret: opt(form.clientSecret),
+        clientAuthMethod: form.clientAuthMethod,
+        scope: opt(form.scope.replace(/\s+/g, ' ')),
+        verificationPath: opt(form.verificationPath),
+      }
     default:
       return { type: 'NONE' }
   }
@@ -268,6 +355,7 @@ export const AUTH_TYPES: { type: BackendApplicationAuthType; label: string; icon
   { type: 'NONE', label: 'Aucune', icon: 'bi-unlock', hint: 'Application publique, aucune authentification.' },
   { type: 'LOGIN_TOKEN', label: 'Connexion auto', icon: 'bi-box-arrow-in-right', hint: 'LoadPilot se connecte, récupère le jeton et l’envoie à chaque requête.' },
   { type: 'SESSION_LOGIN', label: 'Session', icon: 'bi-cookie', hint: 'Chaque utilisateur virtuel se connecte et garde ses cookies de session (formulaire de connexion, Spring Security…).' },
+  { type: 'OAUTH2_CLIENT_CREDENTIALS', label: 'OAuth2', icon: 'bi-shield-check', hint: 'Client Credentials : LoadPilot demande un jeton au serveur d’autorisation, le partage entre les utilisateurs virtuels et le renouvelle avant expiration.' },
   { type: 'BEARER_TOKEN', label: 'Jeton Bearer', icon: 'bi-key', hint: 'Un jeton fixe envoyé dans « Authorization: Bearer … ».' },
   { type: 'API_KEY', label: 'Clé API', icon: 'bi-shield-lock', hint: 'Une clé envoyée dans un en-tête ou un paramètre d’URL.' },
   { type: 'BASIC', label: 'Basic', icon: 'bi-person-lock', hint: 'Utilisateur et mot de passe (Authorization: Basic …).' },
@@ -297,7 +385,7 @@ function resolveLoginUrl(baseUrl: string, path: string): string {
 function ApplicationAuthFields({ value, onChange, errors, showErrors, existing, baseUrl }: ApplicationAuthFieldsProps) {
   const set = (patch: Partial<AuthForm>) => onChange({ ...value, ...patch })
   const err = (field: keyof AuthForm) => (showErrors ? errors[field] : undefined)
-  const keptPlaceholder = (field: 'token' | 'apiKeyValue' | 'password' | 'loginBody', fallback: string) =>
+  const keptPlaceholder = (field: SecretField, fallback: string) =>
     storedSecret(existing, value, field) ? '•••••• enregistré — laisser vide pour conserver' : fallback
   const current = AUTH_TYPES.find((t) => t.type === value.type) ?? AUTH_TYPES[0]
 
@@ -311,6 +399,7 @@ function ApplicationAuthFields({ value, onChange, errors, showErrors, existing, 
       case 'LOGIN_TOKEN': return `${value.tokenHeaderName.trim() || 'Authorization'}: ${value.tokenPrefix}<jeton lu dans ${value.tokenSource === 'HEADER'
         ? `l’en-tête ${value.tokenJsonPath.trim() || '…'}` : value.tokenJsonPath.trim() || '$.token'}>`
       case 'SESSION_LOGIN': return `Cookie: <cookies de session de chaque utilisateur virtuel${value.sessionCookieName.trim() ? `, dont ${value.sessionCookieName.trim()}` : ''}>`
+      case 'OAUTH2_CLIENT_CREDENTIALS': return 'Authorization: Bearer <jeton du point de jeton, partagé, renouvelé avant expiration>'
       default: return null
     }
   })()
@@ -528,6 +617,82 @@ function ApplicationAuthFields({ value, onChange, errors, showErrors, existing, 
               Se reconnecter à chaque itération
             </label>
             <InfoTip text="Par défaut, chaque utilisateur virtuel garde sa session d’une itération à l’autre et ne se reconnecte qu’après une expiration." />
+          </div>
+        </div>
+      )}
+
+      {value.type === 'OAUTH2_CLIENT_CREDENTIALS' && (
+        <div className="aa-fields">
+          <label className="aa-label" htmlFor="aa-oauth-token-url">
+            Point de jeton (POST) *
+            <InfoTip text="URL complète du serveur d’autorisation (ex : https://auth.exemple.fr/realms/demo/protocol/openid-connect/token), ou chemin de l’application." />
+          </label>
+          <div className="aa-inline">
+            <span className="aa-method">POST</span>
+            <input id="aa-oauth-token-url" className={`pt-form-control aa-mono ${err('tokenUrl') ? 'is-invalid' : ''}`} value={value.tokenUrl}
+              onChange={(e) => set({ tokenUrl: e.target.value })} placeholder="https://auth.exemple.fr/oauth/token ou /oauth/token" spellCheck={false} />
+          </div>
+          {err('tokenUrl') ? (
+            <div className="aa-error">{err('tokenUrl')}</div>
+          ) : value.tokenUrl.trim() && (/^https?:\/\//i.test(value.tokenUrl.trim()) || baseUrl?.trim()) ? (
+            <div className="aa-help">Appel réel : <code>POST {resolveLoginUrl(baseUrl?.trim() ?? '', value.tokenUrl.trim())}</code> (grant_type=client_credentials)</div>
+          ) : null}
+
+          <div className="aa-row">
+            <div className="aa-grow">
+              <label className="aa-label" htmlFor="aa-oauth-client-id">Identifiant du client *</label>
+              <input id="aa-oauth-client-id" className={`pt-form-control aa-mono ${err('clientId') ? 'is-invalid' : ''}`} autoComplete="off"
+                value={value.clientId} onChange={(e) => set({ clientId: e.target.value })} placeholder="client_id" spellCheck={false} />
+              {err('clientId') && <div className="aa-error">{err('clientId')}</div>}
+            </div>
+            <div className="aa-grow">
+              <label className="aa-label" htmlFor="aa-oauth-client-secret">Secret du client *</label>
+              <input id="aa-oauth-client-secret" className={`pt-form-control aa-mono ${err('clientSecret') ? 'is-invalid' : ''}`} type="password"
+                autoComplete="new-password" placeholder={keptPlaceholder('clientSecret', 'client_secret')} value={value.clientSecret}
+                onChange={(e) => set({ clientSecret: e.target.value })} />
+              {err('clientSecret') && <div className="aa-error">{err('clientSecret')}</div>}
+            </div>
+          </div>
+
+          <label className="aa-label">
+            Authentification du client
+            <InfoTip text="En-tête Basic : méthode par défaut d’OAuth2 (client_secret_basic). Dans le corps : client_id et client_secret ajoutés au formulaire (client_secret_post), si le serveur l’exige." />
+          </label>
+          <div className="aa-segmented mb-1" role="radiogroup" aria-label="Authentification du client">
+            {(['CLIENT_SECRET_BASIC', 'CLIENT_SECRET_POST'] as BackendOAuthClientAuthMethod[]).map((method) => (
+              <button key={method} type="button" role="radio" aria-checked={value.clientAuthMethod === method}
+                className={value.clientAuthMethod === method ? 'active' : ''} onClick={() => set({ clientAuthMethod: method })}>
+                {method === 'CLIENT_SECRET_BASIC' ? 'En-tête Basic' : 'Dans le corps'}
+              </button>
+            ))}
+          </div>
+
+          <div className="aa-row">
+            <div className="aa-grow">
+              <label className="aa-label" htmlFor="aa-oauth-scope">
+                Portée
+                <InfoTip text="Facultative : valeurs séparées par des espaces (ex : read write). Vide : portée par défaut du client." />
+              </label>
+              <input id="aa-oauth-scope" className={`pt-form-control aa-mono ${err('scope') ? 'is-invalid' : ''}`} value={value.scope}
+                onChange={(e) => set({ scope: e.target.value })} placeholder="ex : read write" spellCheck={false} />
+              {err('scope') && <div className="aa-error">{err('scope')}</div>}
+            </div>
+            <div className="aa-grow">
+              <label className="aa-label" htmlFor="aa-oauth-verification">
+                Endpoint de vérification
+                <InfoTip text="Facultatif. Le test de connexion l’appelle sans jeton (401 ou 403 attendu) puis avec le jeton obtenu (2xx attendu)." />
+              </label>
+              <div className="aa-inline">
+                <span className="aa-method">GET</span>
+                <input id="aa-oauth-verification" className={`pt-form-control aa-mono ${err('verificationPath') ? 'is-invalid' : ''}`}
+                  value={value.verificationPath} onChange={(e) => set({ verificationPath: e.target.value })} placeholder="ex : /api/auth/verify" spellCheck={false} />
+              </div>
+              {err('verificationPath') && <div className="aa-error">{err('verificationPath')}</div>}
+            </div>
+          </div>
+          <div className="aa-help">
+            Jeton demandé une fois au lancement et partagé par tous les utilisateurs virtuels ; renouvelé avant son expiration
+            (expires_in) et après un refus 401. Disponible dans vos étapes via <code>${'{authToken}'}</code>.
           </div>
         </div>
       )}

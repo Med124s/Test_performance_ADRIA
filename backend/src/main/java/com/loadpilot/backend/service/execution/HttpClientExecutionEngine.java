@@ -121,11 +121,16 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
         try {
             resolvedAuth = authenticator.authenticate(auth, applicationBaseUrl, timeoutSeconds, network);
         } catch (ApplicationAuthenticationException e) {
-            return new ScenarioExecutionOutcome(List.of(), ExecutionStatus.FAILED, "Authentification : " + e.getMessage());
+            return new ScenarioExecutionOutcome(List.of(), ExecutionStatus.FAILED, "Authentification : " + e.getMessage(),
+                    ResultSummary.of(List.of()), null, null, RenewableApplicationAuth.failedFirstRequest(auth));
         }
 
         // Detail des requetes : secrets d'authentification connus des maintenant, toujours masques.
         RequestDetailRecorder recorder = handle.detailRecorder();
+        // Jeton partage, renouvele sur un 401 (Connexion automatique, OAuth2) et avant son expiration (OAuth2) : cree des
+        // la reception du jeton, dont la duree de vie court depuis.
+        RenewableApplicationAuth sharedAuth = new RenewableApplicationAuth(auth, resolvedAuth, applicationBaseUrl, timeoutSeconds,
+                authenticator, recorder, network);
         if (recorder != null && recorder.enabled()) {
             List<String> secrets = new ArrayList<>(StepTestRunner.configuredSecrets(auth));
             secrets.addAll(StepTestRunner.resolvedSecrets(resolvedAuth));
@@ -164,9 +169,6 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
         PacingGate pacingGate = stress != null ? PacingGate.adjustable(StressSettings.BASELINE_RPS)
                 : loadSpec.targetRps() != null ? new PacingGate(loadSpec.targetRps()) : null;
         LiveStats live = handle.startLiveStats(steps);
-        // Jeton partage, renouvele sur un 401 en "Connexion automatique".
-        RenewableApplicationAuth sharedAuth = new RenewableApplicationAuth(auth, resolvedAuth, applicationBaseUrl, timeoutSeconds,
-                authenticator, recorder, network);
 
         // Resultats de chaque utilisateur virtuel, recuperables meme apres une annulation ; en mode stress,
         // des utilisateurs virtuels s'ajoutent pendant le test.
@@ -247,6 +249,11 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
             log.info("Mode Session : {} requete(s) de connexion, {} echouee(s), {} reconnexion(s) apres une expiration.",
                     sessionCounters.logins(), sessionCounters.failures(), sessionCounters.renewals());
         }
+        RenewableApplicationAuth.Counters tokenCounters = sharedAuth.counters();
+        if (tokenCounters != null) {
+            log.info("Jeton de l'application : {} demande(s), {} echouee(s), {} renouvellement(s) avant expiration, {} apres un 401.",
+                    tokenCounters.requests(), tokenCounters.failures(), tokenCounters.earlyRenewals(), tokenCounters.renewals());
+        }
         ResultSummary summary = stream != null ? stream.summary() : ResultSummary.of(allOutcomes);
         boolean anyFailure = summary.failures() > 0;
         ExecutionStatus status = (summary.total() > 0 && !anyFailure) ? ExecutionStatus.SUCCESS : ExecutionStatus.FAILED;
@@ -254,7 +261,7 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
                 ? (summary.firstFailureError() != null ? summary.firstFailureError() : "Echec inconnu")
                 : (summary.total() == 0 ? "Aucune requete n'a ete executee." : null);
 
-        return new ScenarioExecutionOutcome(allOutcomes, status, errorMessage, summary, csrfCounters, sessionCounters);
+        return new ScenarioExecutionOutcome(allOutcomes, status, errorMessage, summary, csrfCounters, sessionCounters, tokenCounters);
     }
 
     /**

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+        Jeton de l'application (application.auth_type = LOGIN_TOKEN ou OAUTH2_CLIENT_CREDENTIALS) : demandes de jeton
+        envoyees par LoadPilot pendant une execution, hors resultats.
+
+        execution.auth_token_requests       : demandes envoyees (la premiere, au lancement, comprise).
+        execution.auth_token_failures       : demandes echouees (refus, reponse inexploitable, point de jeton injoignable).
+        execution.auth_token_early_renewals : jetons renouveles avant leur expiration (OAuth2 : expires_in).
+        execution.auth_token_renewals       : jetons renouveles apres un refus 401.
+        NULL : authentification sans jeton a obtenir, ou execution passee avant ces colonnes.
+    -->
+    <changeSet id="051-execution-auth-token-counters" author="loadpilot">
+        <addColumn tableName="execution">
+            <column name="auth_token_requests" type="BIGINT"/>
+            <column name="auth_token_failures" type="BIGINT"/>
+            <column name="auth_token_early_renewals" type="BIGINT"/>
+            <column name="auth_token_renewals" type="BIGINT"/>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

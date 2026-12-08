@@ -12,6 +12,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { db, nextId, resetDatabase, resetTestData, dataSummary } from './db.js'
 import {
   latencyConfig, rollSimulatedOutcome, errorSimulationConfig, capacityConfig, overloadOutcome, csrfConfig, sessionConfig,
+  oauthConfig, OAUTH_SCOPES,
 } from './config.js'
 
 const app = express()
@@ -75,6 +76,8 @@ function simulateLatency(req) {
 //                          test123 ("Basic").
 //   5. Cookie de session : BANK_SESSION posé par POST /session/login
 //                          (type LoadPilot "Session", voir plus bas).
+//   6. Bearer (OAuth2)   : jeton obtenu via POST /oauth/token, valable
+//                          OAUTH_TOKEN_TTL_SECONDS ("OAuth2 Client Credentials").
 // Les jetons et sessions sont en mémoire (redémarrent à vide avec le
 // serveur, pas de persistance voulue pour une démo).
 // ------------------------------------------------------------
@@ -82,6 +85,14 @@ const tokens = new Map() // token -> user id
 const STATIC_TOKEN = 'TEST-TOKEN-123'
 tokens.set(STATIC_TOKEN, 'AG001')
 const API_KEYS = new Map([['DEMO-API-KEY-2026', 'AG001']]) // clé -> user id
+const oauthTokens = new Map() // jeton OAuth2 -> { userId, expiresAt }, oubliés par /api/reset et /api/admin/reset
+const OAUTH_CLIENT_USER = 'AG001' // compte de service du client de démonstration
+
+/** Jeton OAuth2 envoyé en Bearer, connu mais expiré. */
+function expiredOAuthToken(req) {
+  const entry = oauthTokens.get(getBearerToken(req))
+  return !!entry && entry.expiresAt <= Date.now()
+}
 
 function getBearerToken(req) {
   const header = req.headers['authorization'] || ''
@@ -109,6 +120,8 @@ function authenticate(req) {
   if (session) return { userId: session.userId, method: 'session' }
   const token = getBearerToken(req)
   if (token && tokens.get(token)) return { userId: tokens.get(token), method: 'bearer' }
+  const oauth = token && oauthTokens.get(token)
+  if (oauth && oauth.expiresAt > Date.now()) return { userId: oauth.userId, method: 'oauth2' }
   const apiKey = req.headers['x-api-key'] || req.query.api_key
   if (apiKey && API_KEYS.get(String(apiKey))) return { userId: API_KEYS.get(String(apiKey)), method: 'api_key' }
   const basicUserId = getBasicUserId(req)
@@ -123,6 +136,11 @@ const AUTH_REQUIRED_ERROR = 'Authentification requise : Bearer, X-API-Key (ou ?a
 function rejectUnauthenticated(req, res, body = { success: false, error: AUTH_REQUIRED_ERROR }) {
   if (sessionConfig.expired === 'redirect' && readCookie(req, SESSION_COOKIE)) {
     return res.redirect(302, LOGIN_PAGE)
+  }
+  // Jeton OAuth2 expiré : 401 avec l'erreur normalisée (RFC 6750), le client en demande un nouveau.
+  if (expiredOAuthToken(req)) {
+    res.set('WWW-Authenticate', 'Bearer error="invalid_token", error_description="Jeton OAuth2 expiré"')
+    return res.status(401).json({ ...body, error: 'Jeton OAuth2 expiré : demandez-en un nouveau (POST /oauth/token).' })
   }
   return res.status(401).json(body)
 }
@@ -387,6 +405,65 @@ app.post('/api/auth/login', async (req, res) => {
   const token = `TOKEN-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`
   tokens.set(token, user.id)
   res.status(200).json({ success: true, token, user: { id: user.id, role: user.role } })
+})
+
+// ============================================================
+// POST /oauth/token — point de jeton OAuth2 simulé, flux Client Credentials
+// (RFC 6749, 4.4). Corps en formulaire : grant_type=client_credentials,
+// scope facultatif. Client authentifié par l'en-tête Basic
+// (client_secret_basic) ou par client_id / client_secret dans le corps
+// (client_secret_post). Erreurs au format OAuth2 : { error, error_description }.
+// Le jeton est accepté en Bearer par toutes les routes protégées, puis refusé
+// en 401 (WWW-Authenticate: Bearer error="invalid_token") après expires_in.
+// ============================================================
+function oauthError(res, status, error, description) {
+  return res.status(status).json({ error, error_description: description })
+}
+
+/** Identifiants du client dans l'en-tête Basic (encodés comme un formulaire, RFC 6749 2.3.1) ; null sans en-tête Basic. */
+function basicClientCredentials(req) {
+  const match = (req.headers['authorization'] || '').match(/^Basic\s+(.+)$/i)
+  if (!match) return null
+  const decoded = Buffer.from(match[1], 'base64').toString('utf8')
+  const separator = decoded.indexOf(':')
+  if (separator < 0) return { id: '', secret: '' }
+  const formDecode = (value) => {
+    try {
+      return decodeURIComponent(value.replace(/\+/g, ' '))
+    } catch {
+      return value
+    }
+  }
+  return { id: formDecode(decoded.slice(0, separator)), secret: formDecode(decoded.slice(separator + 1)) }
+}
+
+app.post('/oauth/token', express.urlencoded({ extended: false }), async (req, res) => {
+  await simulateLatency(req)
+  res.set('Cache-Control', 'no-store')
+  res.set('Pragma', 'no-cache')
+  const body = req.body || {}
+  const basic = basicClientCredentials(req)
+  if (basic && (body.client_id !== undefined || body.client_secret !== undefined)) {
+    return oauthError(res, 400, 'invalid_request', 'Une seule méthode d\'authentification du client : en-tête Basic ou corps.')
+  }
+  const client = basic ?? (body.client_id !== undefined ? { id: String(body.client_id), secret: String(body.client_secret ?? '') } : null)
+  if (!client || client.id !== oauthConfig.clientId || client.secret !== oauthConfig.clientSecret) {
+    if (basic) res.set('WWW-Authenticate', 'Basic realm="banking-test-api"')
+    return oauthError(res, 401, 'invalid_client', client ? 'Client inconnu ou secret incorrect.' : 'Authentification du client absente.')
+  }
+  if (!body.grant_type) return oauthError(res, 400, 'invalid_request', 'Paramètre grant_type manquant.')
+  if (body.grant_type !== 'client_credentials') {
+    return oauthError(res, 400, 'unsupported_grant_type', `Flux ${body.grant_type} non pris en charge : client_credentials attendu.`)
+  }
+  const requested = String(body.scope ?? '').trim().split(/\s+/).filter(Boolean)
+  const unknown = requested.filter((scope) => !OAUTH_SCOPES.includes(scope))
+  if (unknown.length) {
+    return oauthError(res, 400, 'invalid_scope', `Portée inconnue : ${unknown.join(' ')} (acceptées : ${OAUTH_SCOPES.join(' ')}).`)
+  }
+  const scope = (requested.length ? requested : OAUTH_SCOPES).join(' ')
+  const accessToken = `OAUTH-${randomBytes(18).toString('base64url')}`
+  oauthTokens.set(accessToken, { userId: OAUTH_CLIENT_USER, expiresAt: Date.now() + oauthConfig.tokenTtlSeconds * 1000 })
+  res.status(200).json({ access_token: accessToken, token_type: 'Bearer', expires_in: oauthConfig.tokenTtlSeconds, scope })
 })
 
 // ============================================================
@@ -852,10 +929,11 @@ app.post('/demo/transfer-form', express.urlencoded({ extended: false }), async (
   res.status(200).json({ success: true, status: 'accepted', reference: `DEMO-${demoId(4).toUpperCase()}`, account, amount: value })
 })
 
-/** Oublie les sessions en mémoire (connexions sauf le jeton fixe, cookies de session, /demo, CSRF) ; renvoie leur nombre. */
+/** Oublie les sessions en mémoire (connexions sauf le jeton fixe, jetons OAuth2, cookies de session, /demo, CSRF) ; renvoie leur nombre. */
 function clearSessions() {
-  const cleared = tokens.size - 1 + bankSessions.size + demoSessions.size + demoFormTokens.size + csrfSessions.size
+  const cleared = tokens.size - 1 + oauthTokens.size + bankSessions.size + demoSessions.size + demoFormTokens.size + csrfSessions.size
   for (const token of tokens.keys()) if (token !== STATIC_TOKEN) tokens.delete(token)
+  oauthTokens.clear()
   bankSessions.clear()
   demoSessions.clear()
   demoFormTokens.clear()
@@ -944,6 +1022,8 @@ app.listen(PORT, () => {
   console.log(`Sessions (POST /session/login) : ${sessionConfig.ttlSeconds} s depuis la connexion (SESSION_TTL_SECONDS), `
     + `session expirée → ${sessionConfig.expired === 'redirect' ? 'redirection vers /session/login' : '401'} (SESSION_EXPIRED)`
     + (sessionConfig.csrfLogin ? ', connexion protégée par CSRF (CSRF_LOGIN)' : ''))
+  console.log(`OAuth2 Client Credentials (POST /oauth/token) : client ${oauthConfig.clientId} (OAUTH_CLIENT_ID), `
+    + `jetons valables ${oauthConfig.tokenTtlSeconds} s (OAUTH_TOKEN_TTL_SECONDS)`)
   if (sessionConfig.csrfLogin && csrfConfig.mode !== 'session') {
     console.warn('[config] CSRF_LOGIN suppose CSRF_MODE=session (jeton de la session anonyme) : toute connexion par session sera refusée.')
   }

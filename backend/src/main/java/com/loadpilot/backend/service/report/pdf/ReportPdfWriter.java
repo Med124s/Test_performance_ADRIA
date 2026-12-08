@@ -111,6 +111,8 @@ public final class ReportPdfWriter {
                         + PdfText.dateTime(r.retention().requestDetailsPurgedAt() != null ? r.retention().requestDetailsPurgedAt()
                         : r.retention().resultsPurgedAt(), data.zone()) + ". Le résumé enregistré à la fin du test est conservé."));
             }
+            String authToken = authTokenNote(r.authToken(), r.stress() != null);
+            if (authToken != null) doc.add(note(authToken));
             String csrf = csrfNote(r.csrf(), r.stress() != null);
             if (csrf != null) doc.add(note(csrf));
             String session = sessionNote(r.session(), r.stress() != null);
@@ -479,6 +481,30 @@ public final class ReportPdfWriter {
         }
         text.append(". Ces requêtes ne comptent pas dans les résultats.");
         if (stress && csrf.fetches() > 0) text.append(" Pendant la montée, elles se sont ajoutées au débit offert à la cible.");
+        return text.toString();
+    }
+
+    /**
+     * Connexion auto, OAuth2 : demandes de jeton (meme texte que la page du rapport) ; null pour les autres
+     * authentifications.
+     */
+    static String authTokenNote(com.loadpilot.backend.dto.response.AuthTokenCountersResponse token, boolean stress) {
+        if (token == null || token.requests() == 0) return null;
+        StringBuilder text = new StringBuilder("Jeton de l'application : ").append(PdfText.integer(token.requests()))
+                .append(token.requests() > 1 ? " demandes de jeton" : " demande de jeton");
+        if (token.failures() > 0) {
+            text.append(", dont ").append(PdfText.integer(token.failures())).append(token.failures() > 1 ? " échouées" : " échouée");
+        }
+        if (token.earlyRenewals() > 0) {
+            text.append(" ; ").append(PdfText.integer(token.earlyRenewals()))
+                    .append(token.earlyRenewals() > 1 ? " jetons renouvelés" : " jeton renouvelé").append(" avant expiration");
+        }
+        if (token.renewals() > 0) {
+            text.append(" ; ").append(PdfText.integer(token.renewals()))
+                    .append(token.renewals() > 1 ? " jetons renouvelés" : " jeton renouvelé").append(" après un refus 401");
+        }
+        text.append(". Ces requêtes ne comptent pas dans les résultats.");
+        if (stress && token.requests() > 1) text.append(" Pendant la montée, elles se sont ajoutées au débit offert à la cible.");
         return text.toString();
     }
 

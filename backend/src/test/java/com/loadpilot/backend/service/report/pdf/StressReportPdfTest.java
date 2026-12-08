@@ -67,6 +67,19 @@ class StressReportPdfTest {
     }
 
     @Test
+    void authTokenNote_sameTextAsTheReportPage() {
+        assertThat(ReportPdfWriter.authTokenNote(null, false)).isNull();
+        assertThat(ReportPdfWriter.authTokenNote(new com.loadpilot.backend.dto.response.AuthTokenCountersResponse(7, 1, 4, 1), false))
+                .isEqualTo("Jeton de l'application : 7 demandes de jeton, dont 1 échouée ; 4 jetons renouvelés avant expiration ; "
+                        + "1 jeton renouvelé après un refus 401. Ces requêtes ne comptent pas dans les résultats.");
+        // Une seule demande, faite avant la montee : rien ne s'est ajoute au debit offert.
+        assertThat(ReportPdfWriter.authTokenNote(new com.loadpilot.backend.dto.response.AuthTokenCountersResponse(1, 0, 0, 0), true))
+                .isEqualTo("Jeton de l'application : 1 demande de jeton. Ces requêtes ne comptent pas dans les résultats.");
+        assertThat(ReportPdfWriter.authTokenNote(new com.loadpilot.backend.dto.response.AuthTokenCountersResponse(3, 0, 2, 0), true))
+                .endsWith("Pendant la montée, elles se sont ajoutées au débit offert à la cible.");
+    }
+
+    @Test
     void chartMarkers_baselineBand_onset_andConfirmation() {
         var markers = ReportPdfWriter.stressMarkers(ReportPdfSamples.stressData().report().stress());
 

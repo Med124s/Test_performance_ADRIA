@@ -211,7 +211,8 @@ public class ApplicationServiceImpl implements ApplicationService {
             Application application = findOrThrow(id);
 
             // Test selon le mode d'authentification : GET sur l'URL (aucune), POST de connexion (LOGIN_TOKEN), connexion avec
-            // des cookies puis verification (SESSION_LOGIN), ou verification des identifiants (Bearer, cle API, Basic).
+            // des cookies puis verification (SESSION_LOGIN), demande de jeton puis verification facultative (OAuth2), ou
+            // verification des identifiants (Bearer, cle API, Basic).
             ApplicationAuthSpec spec = authSupport.toSpec(application);
             Duration timeout = Duration.ofSeconds(timeoutSeconds);
             // Proxy propre a l'application verifie d'abord.
@@ -222,7 +223,8 @@ public class ApplicationServiceImpl implements ApplicationService {
             CheckOutcome outcome = switch (spec.type()) {
                 case LOGIN_TOKEN -> verifyLogin(application);
                 case SESSION_LOGIN -> verifySession(application, spec);
-                case BEARER_TOKEN, API_KEY, BASIC -> verifyCredentials(application, spec, timeout);
+                case OAUTH2_CLIENT_CREDENTIALS -> verifyOAuth(application, spec, timeout);
+                case BEARER_TOKEN, API_KEY, BASIC -> verifyCredentials(application, spec, timeout, null);
                 case NONE -> checkPublicUrl(application, timeout);
             };
             // Mode Session : jeton CSRF deja recupere avec les cookies de la session (verifySession).
@@ -349,12 +351,54 @@ public class ApplicationServiceImpl implements ApplicationService {
             case BEARER_TOKEN -> "Jeton refusé (" + code + ").";
             case API_KEY -> "Clé API refusée (" + code + ").";
             case BASIC -> "Identifiants Basic refusés (" + code + ").";
+            case OAUTH2_CLIENT_CREDENTIALS -> "Jeton OAuth2 refusé (" + code + ").";
             default -> "Identifiants refusés (" + code + ").";
         };
     }
 
-    /** Bearer, cle API et Basic : deux GET sur l'endpoint de verification, sans identifiants (401/403 attendu) puis avec (2xx attendu). */
-    private CheckOutcome verifyCredentials(Application application, ApplicationAuthSpec spec, Duration timeout) {
+    /**
+     * OAuth2 Client Credentials : demande de jeton au point de jeton ; puis, si un endpoint de verification est indique, les
+     * deux GET de verifyCredentials avec ce jeton.
+     */
+    private CheckOutcome verifyOAuth(Application application, ApplicationAuthSpec spec, Duration timeout) {
+        long startedAt = System.nanoTime();
+        ResolvedAuth auth;
+        try {
+            auth = authSupport.resolve(application, timeoutSeconds);
+        } catch (ApplicationAuthenticationException e) {
+            Integer code = e.httpStatus();
+            HttpAvailabilityResult result = new HttpAvailabilityResult(code != null, code,
+                    Duration.ofNanos(System.nanoTime() - startedAt).toMillis(), e.getMessage());
+            String message = Character.toUpperCase(e.getMessage().charAt(0)) + e.getMessage().substring(1) + ".";
+            return switch (e.kind()) {
+                case REJECTED -> new CheckOutcome(ApplicationStatus.FAILED, message, result);
+                case TOKEN_NOT_FOUND, INVALID_RESPONSE -> new CheckOutcome(ApplicationStatus.FAILED,
+                        "Réponse du point de jeton inexploitable : " + e.getMessage() + ".", result);
+                case UNREACHABLE -> new CheckOutcome(ApplicationStatus.ERROR,
+                        "Point de jeton injoignable : " + e.getMessage() + ".", noResponse(e.getMessage()));
+            };
+        }
+        String obtained = "Jeton obtenu" + (auth.lifetime() != null
+                ? " (valable " + auth.lifetime().toSeconds() + " s, renouvelé avant expiration)"
+                : " (durée de vie non indiquée : renouvelé seulement après un 401)");
+        String path = spec.config().verificationPath();
+        if (path == null || path.isBlank()) {
+            return new CheckOutcome(ApplicationStatus.CONNECTED, obtained + ".",
+                    new HttpAvailabilityResult(true, 200, Duration.ofNanos(System.nanoTime() - startedAt).toMillis(), null));
+        }
+        CheckOutcome verified = verifyCredentials(application, spec, timeout, auth);
+        if (verified.status() == ApplicationStatus.CONNECTED) {
+            return new CheckOutcome(ApplicationStatus.CONNECTED, obtained + " et accepté par " + path + " (HTTP "
+                    + verified.result().httpStatus() + ").", verified.result());
+        }
+        return new CheckOutcome(verified.status(), obtained + ". " + verified.message(), verified.result());
+    }
+
+    /**
+     * Bearer, cle API, Basic et OAuth2 : deux GET sur l'endpoint de verification, sans identifiants (401/403 attendu) puis
+     * avec (2xx attendu) ; "resolved" : authentification deja obtenue (OAuth2), sinon resolue ici.
+     */
+    private CheckOutcome verifyCredentials(Application application, ApplicationAuthSpec spec, Duration timeout, ResolvedAuth resolved) {
         String path = spec.config().verificationPath();
         if (path == null || path.isBlank()) {
             return new CheckOutcome(ApplicationStatus.FAILED,
@@ -380,7 +424,7 @@ public class ApplicationServiceImpl implements ApplicationService {
                             + " sans identifiants (attendu 401 ou 403) : vérifiez le chemin.", anonymous);
         }
 
-        ResolvedAuth auth = authSupport.resolve(application, timeoutSeconds);
+        ResolvedAuth auth = resolved != null ? resolved : authSupport.resolve(application, timeoutSeconds);
         HttpAvailabilityResult authenticated = availabilityChecker.check(auth.applyToUrl(verifyUrl), auth.headers(), timeout, network);
         Integer code = authenticated.httpStatus();
         if (!authenticated.success()) {

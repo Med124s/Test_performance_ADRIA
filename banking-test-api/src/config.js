@@ -122,6 +122,29 @@ export function buildSessionConfig(env = process.env) {
 
 export const sessionConfig = buildSessionConfig()
 
+// OAuth2 Client Credentials simulé (POST /oauth/token), pour le type LoadPilot « OAuth2 » :
+//   OAUTH_CLIENT_ID            identifiant du client de démonstration (défaut loadpilot-demo)
+//   OAUTH_CLIENT_SECRET        son secret (défaut demo-secret-2026, fictif)
+//   OAUTH_TOKEN_TTL_SECONDS    durée de vie d'un jeton, annoncée dans expires_in (défaut 300 s, comme Keycloak) ;
+//                              une valeur courte (ex : 20) montre le renouvellement avant expiration.
+// Portées acceptées : banking:read et banking:write (les deux si aucune n'est demandée).
+export const DEFAULT_OAUTH_TOKEN_TTL_SECONDS = 300
+export const OAUTH_SCOPES = ['banking:read', 'banking:write']
+
+export function buildOAuthConfig(env = process.env) {
+  const clientId = String(env.OAUTH_CLIENT_ID ?? '').trim() || 'loadpilot-demo'
+  const clientSecret = String(env.OAUTH_CLIENT_SECRET ?? '').trim() || 'demo-secret-2026'
+  const rawTtl = String(env.OAUTH_TOKEN_TTL_SECONDS ?? '').trim()
+  let tokenTtlSeconds = rawTtl === '' ? DEFAULT_OAUTH_TOKEN_TTL_SECONDS : Number(rawTtl)
+  if (!Number.isInteger(tokenTtlSeconds) || tokenTtlSeconds <= 0) {
+    console.warn(`[config] OAUTH_TOKEN_TTL_SECONDS="${env.OAUTH_TOKEN_TTL_SECONDS}" ignoré : attendu un nombre entier de secondes.`)
+    tokenTtlSeconds = DEFAULT_OAUTH_TOKEN_TTL_SECONDS
+  }
+  return { clientId, clientSecret, tokenTtlSeconds }
+}
+
+export const oauthConfig = buildOAuthConfig()
+
 // Probabilités appliquées SEULEMENT après validation + auth réussies, sur
 // les endpoints d'écriture (transferts, facture, versement).
 //

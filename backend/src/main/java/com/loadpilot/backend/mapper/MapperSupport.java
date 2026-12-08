@@ -61,6 +61,15 @@ public final class MapperSupport {
                 e.getSessionRenewals() != null ? e.getSessionRenewals() : 0);
     }
 
+    /** Demandes de jeton de la Connexion auto ou d'OAuth2 ; null pour les autres authentifications (ou execution anterieure). */
+    public static com.loadpilot.backend.dto.response.AuthTokenCountersResponse executionAuthToken(Execution e) {
+        if (e.getAuthTokenRequests() == null) return null;
+        return new com.loadpilot.backend.dto.response.AuthTokenCountersResponse(e.getAuthTokenRequests(),
+                e.getAuthTokenFailures() != null ? e.getAuthTokenFailures() : 0,
+                e.getAuthTokenEarlyRenewals() != null ? e.getAuthTokenEarlyRenewals() : 0,
+                e.getAuthTokenRenewals() != null ? e.getAuthTokenRenewals() : 0);
+    }
+
     /** Serie d'essais de stress de l'execution ; null hors serie. */
     @Named("executionSeries")
     public static com.loadpilot.backend.dto.response.StressSeriesRefResponse executionSeries(Execution e) {

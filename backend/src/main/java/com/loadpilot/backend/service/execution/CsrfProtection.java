@@ -27,7 +27,7 @@ import java.util.function.LongSupplier;
  * Protection CSRF a l'execution, commune au moteur et au test d'un scenario : requetes concernees, recuperation du jeton
  * avec le client, les cookies et l'authentification de l'utilisateur virtuel, en-tete ajoute. Le jeton vit dans le
  * VariableContext de l'utilisateur virtuel (${csrfToken}) et s'oublie avec ses cookies au debut de chaque iteration.
- * Portee partagee : un seul jeton pour l'execution, lie a la session de la Connexion auto (recupere de nouveau apres
+ * Portee partagee : un seul jeton pour l'execution, lie au jeton de la Connexion auto ou d'OAuth2 (recupere de nouveau apres
  * son renouvellement). Un 403 obtenu avec un jeton le fait oublier (renewAfter) : l'appelant rejoue une fois.
  * La requete de recuperation ne compte pas dans les resultats ; elle est comptee a part (Counters).
  */

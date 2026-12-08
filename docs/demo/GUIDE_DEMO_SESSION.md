@@ -150,7 +150,7 @@ Le démarrage affiche « …, connexion protégée par CSRF (CSRF_LOGIN) ».
 | Portée du jeton | Par utilisateur virtuel (seule portée proposée en mode Session) |
 | **Envoyer aussi le jeton à la connexion** | coché (case proposée en mode Session seulement) |
 
-3. ✔ L'aperçu se termine par « , connexion comprise (jeton récupéré juste avant) ». La portée « Partagée » n'est pas proposée : « La portée partagée n'est proposée qu'avec la Connexion auto. ».
+3. ✔ L'aperçu se termine par « , connexion comprise (jeton récupéré juste avant) ». La portée « Partagée » n'est pas proposée : « La portée partagée n'est proposée qu'avec la Connexion auto ou OAuth2. ».
 4. Enregistrer, puis **Tester** le scénario : ✔ « Session ouverte… », les 3 étapes vertes, versement compris.
 5. Relancer : **« Réussie »**. Le rapport affiche les deux mentions :
    - « Protection CSRF : 10 requêtes de récupération du jeton… » : une avant chaque connexion (4), puis une par itération et par utilisateur virtuel pour le versement (6). Le jeton de la connexion n'est **jamais réutilisé** : la cible le change à la connexion, et le réutiliser donnerait un 403 ;

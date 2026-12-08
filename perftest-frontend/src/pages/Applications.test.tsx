@@ -390,7 +390,7 @@ describe('Applications — onglets de la modale', () => {
     expect(screen.getByLabelText(/Nom du cookie/)).toHaveValue('XSRF-TOKEN')
 
     // Portée partagée réservée à la Connexion auto : absente ici.
-    expect(screen.queryByRole('radio', { name: 'Partagée (Connexion auto)' })).toBeNull()
+    expect(screen.queryByRole('radio', { name: 'Partagée' })).toBeNull()
 
     // Cookie du jeton effacé : refusé avant l'envoi, comme par le serveur.
     fireEvent.change(screen.getByLabelText(/Nom du cookie/), { target: { value: '' } })
