@@ -1,5 +1,6 @@
 import { BackendNetworkResponse, BackendProxyMode } from '../../types/backendContracts'
 import InfoTip from '../InfoTip'
+import RequiredMark from '../RequiredMark'
 import { formatDate } from '../../utils/dateFormat'
 import { NetworkErrors, NetworkForm, PROXY_MODE_LABELS } from './networkModel'
 import '../application-auth/applicationAuth.css'
@@ -43,14 +44,14 @@ export default function NetworkFields({ value, onChange, errors, showErrors, exi
         <div className="aa-fields">
           <div className="aa-row">
             <div className="aa-grow">
-              <label className="aa-label" htmlFor="net-host">Hôte du proxy *</label>
-              <input id="net-host" className={`pt-form-control aa-mono ${err('proxyHost') ? 'is-invalid' : ''}`} autoComplete="off"
+              <label className="aa-label" htmlFor="net-host">Hôte du proxy<RequiredMark /></label>
+              <input id="net-host" aria-required className={`pt-form-control aa-mono ${err('proxyHost') ? 'is-invalid' : ''}`} autoComplete="off"
                 placeholder="ex : proxy.banque.local" value={value.proxyHost} onChange={(e) => set({ proxyHost: e.target.value })} />
               {err('proxyHost') && <div className="aa-error">{err('proxyHost')}</div>}
             </div>
             <div>
-              <label className="aa-label" htmlFor="net-port">Port *</label>
-              <input id="net-port" className={`pt-form-control ${err('proxyPort') ? 'is-invalid' : ''}`} inputMode="numeric" style={{ width: '100px' }}
+              <label className="aa-label" htmlFor="net-port">Port<RequiredMark /></label>
+              <input id="net-port" aria-required className={`pt-form-control ${err('proxyPort') ? 'is-invalid' : ''}`} inputMode="numeric" style={{ width: '100px' }}
                 placeholder="8080" value={value.proxyPort} onChange={(e) => set({ proxyPort: e.target.value })} />
               {err('proxyPort') && <div className="aa-error">{err('proxyPort')}</div>}
             </div>

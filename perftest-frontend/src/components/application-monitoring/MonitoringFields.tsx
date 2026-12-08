@@ -7,6 +7,7 @@ import {
   monitoringFormToRequest, suggestedMonitoringUrl,
 } from './monitoringModel'
 import InfoTip from '../InfoTip'
+import RequiredMark from '../RequiredMark'
 import '../application-auth/applicationAuth.css'
 
 // Section « Monitoring » du formulaire d'application.
@@ -122,15 +123,15 @@ export default function MonitoringFields({ value, onChange, errors, showErrors, 
           </div>
           {value.authType === 'HEADER' && (
             <>
-              <label className="aa-label" htmlFor="mon-header">Nom de l’en-tête *</label>
-              <input id="mon-header" className={`pt-form-control aa-mono ${err('headerName') ? 'is-invalid' : ''}`} placeholder="ex : X-Monitoring-Key"
+              <label className="aa-label" htmlFor="mon-header">Nom de l’en-tête<RequiredMark /></label>
+              <input id="mon-header" aria-required className={`pt-form-control aa-mono ${err('headerName') ? 'is-invalid' : ''}`} placeholder="ex : X-Monitoring-Key"
                 value={value.headerName} onChange={(e) => set({ headerName: e.target.value })} />
               {err('headerName') && <div className="aa-error">{err('headerName')}</div>}
             </>
           )}
           {value.authType !== 'NONE' && (
             <>
-              <label className="aa-label" htmlFor="mon-secret">{value.authType === 'BEARER' ? 'Jeton *' : 'Valeur de l’en-tête *'}</label>
+              <label className="aa-label" htmlFor="mon-secret">{value.authType === 'BEARER' ? 'Jeton' : 'Valeur de l’en-tête'}<RequiredMark /></label>
               <input id="mon-secret" className={`pt-form-control aa-mono ${err('secret') ? 'is-invalid' : ''}`} type="password" autoComplete="off"
                 placeholder={keptSecret ? 'Inchangé (laisser vide pour conserver)' : ''} value={value.secret} onChange={(e) => set({ secret: e.target.value })} />
               {err('secret') && <div className="aa-error">{err('secret')}</div>}

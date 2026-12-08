@@ -56,7 +56,7 @@ export default function PasswordFields({ idPrefix, draft, onChange, policy, iden
   return (
     <div className="ur-password">
       <div className="ur-field">
-        <label htmlFor={`${idPrefix}-password`}>Mot de passe <span className="ur-required" aria-hidden="true">*</span></label>
+        <label htmlFor={`${idPrefix}-password`}>Mot de passe <span className="pt-required" aria-hidden="true">*</span></label>
         <div className="ur-password-row">
           <div className="ur-password-input">
             <input id={`${idPrefix}-password`} type={type} className={`pt-form-control ${showErrors && rules.some((r) => !r.ok) ? 'is-invalid' : ''}`}
@@ -86,7 +86,7 @@ export default function PasswordFields({ idPrefix, draft, onChange, policy, iden
         </ul>
       </div>
       <div className="ur-field">
-        <label htmlFor={`${idPrefix}-confirm`}>Confirmation <span className="ur-required" aria-hidden="true">*</span></label>
+        <label htmlFor={`${idPrefix}-confirm`}>Confirmation <span className="pt-required" aria-hidden="true">*</span></label>
         <input id={`${idPrefix}-confirm`} type={type} className={`pt-form-control ${(mismatch || (showErrors && draft.confirm !== draft.password)) ? 'is-invalid' : ''}`}
           value={draft.confirm} autoComplete="new-password" spellCheck={false}
           onChange={(e) => onChange({ ...draft, confirm: e.target.value })} />

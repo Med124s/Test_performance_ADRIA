@@ -67,13 +67,13 @@ export default function CreateUserModal({ onClose, onCreated }: {
         {error && <div className="pt-alert-banner danger" role="alert"><i className="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>{error}</div>}
         <div className="ur-grid-2">
           <div className="ur-field">
-            <label htmlFor="ur-new-username">Nom d’utilisateur <span className="ur-required" aria-hidden="true">*</span></label>
+            <label htmlFor="ur-new-username">Nom d’utilisateur <span className="pt-required" aria-hidden="true">*</span></label>
             <input id="ur-new-username" className={`pt-form-control ${attempted && usernameError ? 'is-invalid' : ''}`} value={username}
               onChange={(e) => setUsername(e.target.value)} autoComplete="off" aria-invalid={attempted && !!usernameError} aria-describedby="ur-new-username-err" />
             {attempted && usernameError && <div className="ur-error" id="ur-new-username-err">{usernameError}</div>}
           </div>
           <div className="ur-field">
-            <label htmlFor="ur-new-email">E-mail {mode === 'email' && <span className="ur-required" aria-hidden="true">*</span>}</label>
+            <label htmlFor="ur-new-email">E-mail {mode === 'email' && <span className="pt-required" aria-hidden="true">*</span>}</label>
             <input id="ur-new-email" type="email" className={`pt-form-control ${attempted && emailError ? 'is-invalid' : ''}`} value={email}
               onChange={(e) => setEmail(e.target.value)} autoComplete="off" aria-invalid={attempted && !!emailError} aria-describedby="ur-new-email-err" />
             {attempted && emailError && <div className="ur-error" id="ur-new-email-err">{emailError}</div>}

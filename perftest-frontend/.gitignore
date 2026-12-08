@@ -5,3 +5,6 @@ dist/
 .env.*.local
 .claude/
 local-monitoring-server/*.log
+
+# Captures d’écran de scripts/capture-ui.mjs (jamais dans Git).
+captures/

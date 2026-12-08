@@ -888,8 +888,6 @@
   .sw-param-row { flex-wrap: wrap; }
   .sw-param-key, .sw-param-key-input { flex: 1 1 100%; }
 }
-/* ------------------------------------------------------------ champs obligatoires */
-.sw-required { color: var(--pt-danger); font-weight: 700; }
 
 /* ------------------------------------------------------------ Page de modification */
 .sw-modified-pill {

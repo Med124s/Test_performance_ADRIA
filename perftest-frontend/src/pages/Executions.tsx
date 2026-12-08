@@ -35,6 +35,7 @@ import RowActionsMenu, { RowAction } from './executions/RowActionsMenu'
 import FrDateInput from './executions/FrDateInput'
 import ExecutionDeletionDialog, { bulkDeletionMessage, describeExecutionError as describeApiError } from './executions/ExecutionDeletionDialog'
 import SeriesRunCancelDialog from '../components/SeriesRunCancelDialog'
+import RequiredMark from '../components/RequiredMark'
 import './applications.css'
 import './executions/executions.css'
 
@@ -687,8 +688,8 @@ function Executions() {
               </div>
             )}
 
-            <label style={{ fontSize: '13px', fontWeight: 600, color: 'var(--pt-text)', marginBottom: '6px', display: 'block' }}>Scénario *</label>
-            <select className="pt-form-control" style={{ width: '100%' }} value={selectedScenarioId} disabled={launching} onChange={e => { setSelectedScenarioId(e.target.value); setLaunchRuns(1) }}>
+            <label htmlFor="launch-scenario" style={{ fontSize: '13px', fontWeight: 600, color: 'var(--pt-text)', marginBottom: '6px', display: 'block' }}>Scénario<RequiredMark /></label>
+            <select id="launch-scenario" aria-required className="pt-form-control" style={{ width: '100%' }} value={selectedScenarioId} disabled={launching} onChange={e => { setSelectedScenarioId(e.target.value); setLaunchRuns(1) }}>
               <option value="" disabled>Sélectionner un scénario…</option>
               {launchableScenarios.map(s => (
                 <option key={s.id} value={s.id}>{s.name} ({s.applicationName})</option>

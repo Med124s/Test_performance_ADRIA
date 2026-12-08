@@ -29,6 +29,7 @@ import {
   CSRF_METHODS_LABELS, CSRF_SCOPE_LABELS, CsrfForm, EMPTY_CSRF_FORM, csrfFormFromResponse, csrfFormToRequest, csrfLocationLabel, validateCsrfForm,
 } from '../components/application-csrf/csrfModel'
 import FormTabs from '../components/FormTabs'
+import RequiredMark, { RequiredLegend } from '../components/RequiredMark'
 import {
   EMPTY_NETWORK_FORM, NetworkForm, PROXY_MODE_LABELS, networkFormFromResponse, networkFormToRequest, validateNetworkForm,
 } from '../components/application-network/networkModel'
@@ -850,9 +851,12 @@ function Applications() {
             style={{ background: 'var(--pt-card-bg)', borderRadius: 'var(--pt-radius)', padding: '2rem', width: '620px', maxWidth: '95vw', maxHeight: '90vh', overflowY: 'auto', border: '1px solid var(--pt-border)', boxShadow: '0 25px 50px rgba(0,0,0,0.25)' }}
           >
             <div className="d-flex justify-content-between align-items-center mb-4">
-              <h5 id="app-modal-title" style={{ fontWeight: 700, margin: 0 }}>
-                {isViewOnly ? `Détails — ${editingApp?.name ?? ''}` : editingApp ? 'Modifier l\'application' : 'Ajouter une application'}
-              </h5>
+              <div>
+                <h5 id="app-modal-title" style={{ fontWeight: 700, margin: 0 }}>
+                  {isViewOnly ? `Détails — ${editingApp?.name ?? ''}` : editingApp ? 'Modifier l\'application' : 'Ajouter une application'}
+                </h5>
+                {!isViewOnly && <RequiredLegend />}
+              </div>
               <button onClick={closeModal} disabled={flow.running} aria-label="Fermer" style={{ background: 'none', border: 'none', fontSize: '20px', cursor: flow.running ? 'not-allowed' : 'pointer', color: 'var(--pt-text-muted)' }}>
                 <i className="bi bi-x"></i>
               </button>
@@ -981,9 +985,10 @@ function Applications() {
                   content: (
                     <div className="row g-3">
                       <div className="col-12">
-                        <label htmlFor="app-name" style={{ fontSize: '13px', fontWeight: 600, color: 'var(--pt-text)', marginBottom: '6px', display: 'block' }}>Nom de l'application *</label>
+                        <label htmlFor="app-name" style={{ fontSize: '13px', fontWeight: 600, color: 'var(--pt-text)', marginBottom: '6px', display: 'block' }}>Nom de l'application<RequiredMark /></label>
                         <input
                           id="app-name"
+                          aria-required
                           className="pt-form-control"
                           style={{ width: '100%', borderColor: touched.name && nameError ? 'var(--pt-danger)' : undefined }}
                           placeholder="ex: Mon Application Web"
@@ -996,9 +1001,10 @@ function Applications() {
                         )}
                       </div>
                       <div className="col-12">
-                        <label htmlFor="app-url" style={{ fontSize: '13px', fontWeight: 600, color: 'var(--pt-text)', marginBottom: '6px', display: 'block' }}>URL *</label>
+                        <label htmlFor="app-url" style={{ fontSize: '13px', fontWeight: 600, color: 'var(--pt-text)', marginBottom: '6px', display: 'block' }}>URL<RequiredMark /></label>
                         <input
                           id="app-url"
+                          aria-required
                           className="pt-form-control"
                           style={{ width: '100%', borderColor: touched.url && urlError ? 'var(--pt-danger)' : undefined }}
                           placeholder="ex: https://app.monsite.com"

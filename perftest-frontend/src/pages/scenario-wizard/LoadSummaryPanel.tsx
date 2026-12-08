@@ -87,7 +87,7 @@ function LoadSummaryPanel({ info, application, steps, load, errors, showErrors, 
   const field = (key: keyof LoadConfig, label: string, hint: string, opts: { required?: boolean; placeholder?: string } = {}) => (
     <div className="col-12 col-sm-6" key={key}>
       <label className="pt-form-label" htmlFor={`load-${key}`}>
-        {label} {opts.required ? <span className="sw-required" aria-hidden="true">*</span> : <span className="sw-optional">optionnel</span>}
+        {label} {opts.required ? <span className="pt-required" aria-hidden="true">*</span> : <span className="sw-optional">optionnel</span>}
       </label>
       <input id={`load-${key}`} className={`pt-form-control ${err(key) ? 'is-invalid' : ''}`} inputMode="numeric"
         placeholder={opts.placeholder} value={load[key]} onChange={(e) => setField({ [key]: e.target.value })}
@@ -287,7 +287,7 @@ function LoadSummaryPanel({ info, application, steps, load, errors, showErrors, 
                 <div className="row g-3">
                   <div className="col-12 col-sm-6">
                     <label className="pt-form-label" htmlFor="load-max-error-rate">
-                      Taux d’erreurs maximal (%) <span className="sw-required" aria-hidden="true">*</span>
+                      Taux d’erreurs maximal (%) <span className="pt-required" aria-hidden="true">*</span>
                       <InfoTip text="« Échouée » est réservé à un test qui n’a pas pu se dérouler." />
                     </label>
                     <input id="load-max-error-rate" className={`pt-form-control ${errors.maxErrorRatePercent ? 'is-invalid' : ''}`} inputMode="decimal"
@@ -327,7 +327,7 @@ function LoadSummaryPanel({ info, application, steps, load, errors, showErrors, 
                   <div className="row g-3 mt-0">
                     <div className="col-12 col-sm-6">
                       <label className="pt-form-label" htmlFor="load-error-brake-rate">
-                        Taux d’erreurs au-delà duquel arrêter (%) <span className="sw-required" aria-hidden="true">*</span>
+                        Taux d’erreurs au-delà duquel arrêter (%) <span className="pt-required" aria-hidden="true">*</span>
                       </label>
                       <input id="load-error-brake-rate" className={`pt-form-control ${errors.errorBrakeRatePercent ? 'is-invalid' : ''}`} inputMode="decimal"
                         value={info.errorBrakeRatePercent ?? ''} onChange={(e) => onThresholdsChange({ errorBrakeRatePercent: e.target.value })} aria-required />
@@ -339,7 +339,7 @@ function LoadSummaryPanel({ info, application, steps, load, errors, showErrors, 
                     </div>
                     <div className="col-12 col-sm-6">
                       <label className="pt-form-label" htmlFor="load-error-brake-window">
-                        Sur les dernières (secondes) <span className="sw-required" aria-hidden="true">*</span>
+                        Sur les dernières (secondes) <span className="pt-required" aria-hidden="true">*</span>
                       </label>
                       <input id="load-error-brake-window" className={`pt-form-control ${errors.errorBrakeWindowSeconds ? 'is-invalid' : ''}`} inputMode="numeric"
                         value={info.errorBrakeWindowSeconds ?? ''} onChange={(e) => onThresholdsChange({ errorBrakeWindowSeconds: e.target.value })} aria-required />
@@ -363,7 +363,7 @@ function LoadSummaryPanel({ info, application, steps, load, errors, showErrors, 
                   <div className="row g-3 mt-0">
                     <div className="col-12 col-sm-6">
                       <label className="pt-form-label" htmlFor="load-throttle-delay">
-                        Attente sans Retry-After (secondes) <span className="sw-required" aria-hidden="true">*</span>
+                        Attente sans Retry-After (secondes) <span className="pt-required" aria-hidden="true">*</span>
                       </label>
                       <input id="load-throttle-delay" className={`pt-form-control ${errors.throttleDefaultDelaySeconds ? 'is-invalid' : ''}`} inputMode="numeric"
                         value={info.throttleDefaultDelaySeconds ?? ''} onChange={(e) => onThresholdsChange({ throttleDefaultDelaySeconds: e.target.value })} aria-required />
@@ -373,7 +373,7 @@ function LoadSummaryPanel({ info, application, steps, load, errors, showErrors, 
                     </div>
                     <div className="col-12 col-sm-6">
                       <label className="pt-form-label" htmlFor="load-throttle-retries">
-                        Rejeux de l’étape au plus <span className="sw-required" aria-hidden="true">*</span>
+                        Rejeux de l’étape au plus <span className="pt-required" aria-hidden="true">*</span>
                       </label>
                       <input id="load-throttle-retries" className={`pt-form-control ${errors.throttleMaxRetries ? 'is-invalid' : ''}`} inputMode="numeric"
                         value={info.throttleMaxRetries ?? ''} onChange={(e) => onThresholdsChange({ throttleMaxRetries: e.target.value })} aria-required />

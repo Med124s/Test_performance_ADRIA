@@ -1,5 +1,6 @@
 import { BackendApplicationAuthType, BackendCsrfMethods, BackendCsrfScope, BackendCsrfTokenSource } from '../../types/backendContracts'
 import InfoTip from '../InfoTip'
+import RequiredMark from '../RequiredMark'
 import { joinHtmlCapture, splitHtmlCapture } from '../../utils/htmlCapture'
 import {
   CSRF_SCOPE_LABELS, CSRF_SOURCE_LABELS, CsrfErrors, CsrfForm, DEFAULT_CSRF_HEADER, DEFAULT_LOCATION, SHARED_SCOPE_AUTH_TYPES, csrfLocationLabel, csrfScopeOf,
@@ -51,10 +52,10 @@ export default function CsrfFields({ value, onChange, errors, showErrors, authTy
 
       {value.enabled && (
         <div className="aa-fields">
-          <label className="aa-label" htmlFor="csrf-fetch-path">Endpoint du jeton *</label>
+          <label className="aa-label" htmlFor="csrf-fetch-path">Endpoint du jeton<RequiredMark /></label>
           <div className="aa-inline">
             <span className="aa-method">GET</span>
-            <input id="csrf-fetch-path" className={`pt-form-control aa-mono ${err('fetchPath') ? 'is-invalid' : ''}`} spellCheck={false}
+            <input id="csrf-fetch-path" aria-required className={`pt-form-control aa-mono ${err('fetchPath') ? 'is-invalid' : ''}`} spellCheck={false}
               placeholder="/api/csrf" value={value.fetchPath} onChange={(e) => set({ fetchPath: e.target.value })} />
           </div>
           {err('fetchPath') ? (
@@ -76,8 +77,8 @@ export default function CsrfFields({ value, onChange, errors, showErrors, authTy
           {value.tokenSource === 'HTML' ? (
             <div className="aa-row">
               <div className="aa-grow">
-                <label className="aa-label" htmlFor="csrf-location">Sélecteur CSS *</label>
-                <input id="csrf-location" className={`pt-form-control aa-mono ${err('tokenLocation') ? 'is-invalid' : ''}`} spellCheck={false}
+                <label className="aa-label" htmlFor="csrf-location">Sélecteur CSS<RequiredMark /></label>
+                <input id="csrf-location" aria-required className={`pt-form-control aa-mono ${err('tokenLocation') ? 'is-invalid' : ''}`} spellCheck={false}
                   placeholder="meta[name=_csrf]" value={html.selector}
                   onChange={(e) => set({ tokenLocation: joinHtmlCapture(e.target.value, html.attribute) })} />
               </div>
@@ -90,9 +91,9 @@ export default function CsrfFields({ value, onChange, errors, showErrors, authTy
           ) : (
             <>
               <label className="aa-label" htmlFor="csrf-location">
-                {value.tokenSource === 'HEADER' ? 'En-tête de réponse *' : value.tokenSource === 'COOKIE' ? 'Nom du cookie *' : 'Chemin du jeton *'}
+                {value.tokenSource === 'HEADER' ? 'En-tête de réponse' : value.tokenSource === 'COOKIE' ? 'Nom du cookie' : 'Chemin du jeton'}<RequiredMark />
               </label>
-              <input id="csrf-location" className={`pt-form-control aa-mono ${err('tokenLocation') ? 'is-invalid' : ''}`} spellCheck={false}
+              <input id="csrf-location" aria-required className={`pt-form-control aa-mono ${err('tokenLocation') ? 'is-invalid' : ''}`} spellCheck={false}
                 placeholder={DEFAULT_LOCATION[value.tokenSource]} value={value.tokenLocation}
                 onChange={(e) => set({ tokenLocation: e.target.value })} />
             </>
