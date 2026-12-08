@@ -66,11 +66,23 @@ cd perftest-frontend; npm test; npm run build   # tests et build frontend
 - **Protection CSRF d'une application** (`ApplicationCsrfSupport`, `CsrfProtection`) :
   - endpoint fixe (GET, sans variable) ; jeton lu dans un en-tête, un cookie, le JSON ou le HTML, envoyé dans un en-tête ;
   - écritures par défaut, ou toutes les requêtes ; seulement vers l'origine de l'application ;
-  - portée par utilisateur virtuel (défaut) ou partagée (Connexion auto seulement, pas avec la source Cookie) ;
+  - portée par utilisateur virtuel (défaut) ou partagée (Connexion auto seulement, pas avec la source Cookie) ; « Partagée » invisible dans l'interface pour les autres authentifications (portée par VU envoyée, choix gardé pour un retour à la Connexion auto), refusée par le serveur ; à réafficher pour OAuth2 Client Credentials s'il est repris ;
   - 403 avec le jeton → jeton renouvelé, un seul nouvel essai ; 401 traité avant ;
   - requêtes de récupération hors résultats, comptées sur l'exécution (`csrf_fetches`, `csrf_failures`, `csrf_renewals`) et signalées, y compris en mode stress ;
-  - reportés : jeton dans un champ de formulaire, connexion protégée par CSRF ;
+  - connexion protégée (case « Envoyer aussi le jeton à la connexion », `application.csrf_login`) : mode Session seulement ; jeton récupéré avec les cookies du VU juste avant la connexion, jamais réutilisé ensuite ; pas de nouvel essai après un 403 de la connexion ;
+  - reporté : jeton dans un champ de formulaire ;
   - démo : banking-test-api avec `CSRF_MODE=session|login|double-submit` (`CSRF_MAX_USES` pour forcer des 403).
+- **Mode Session** (`authType = SESSION_LOGIN`, « Session » dans l'interface ; `SessionLogin`, `VirtualUserLogin` ; démo : `docs/demo/GUIDE_DEMO_SESSION.md`) :
+  - chaque VU se connecte avant sa première requête, avec son propre client et son pot de cookies ; corps JSON ou formulaire (champs d'un objet JSON aux valeurs simples), `${variables}` du CSV ou du scénario acceptées ;
+  - connexion réussie : 2xx, ou 3xx qui ne ramène pas à la page de connexion ; cookie de session attendu vérifié s'il est indiqué ;
+  - session gardée d'une itération à l'autre (cookies posés par la connexion, avec leur dernière valeur ; les autres oubliés) ; option « Se reconnecter à chaque itération » ;
+  - expiration : 401 vers l'origine de l'application, ou redirection vers la page de connexion (défaut : l'endpoint de connexion), sauf si l'étape attend un 3xx (déconnexion, redirections non suivies : réglable par l'API seulement) → reconnexion du VU, jeton CSRF oublié, un seul nouvel essai ;
+  - connexion d'essai avant de démarrer les VUs : refusée → « Échouée », sans résultat ; en cours de test, connexion refusée → étape en échec, nouvel essai à l'itération suivante, au plus une fois toutes les 5 s ;
+  - connexions hors résultats, comptées sur l'exécution (`session_logins`, `session_login_failures`, `session_renewals`) et signalées dans le détail, le rapport et le PDF ; en mode stress, elles ne passent pas par le débit piloté ;
+  - portée par VU réservée au mode Session (Connexion auto inchangée : un jeton partagé) ; portée CSRF « partagée » non proposée en mode Session ;
+  - test de connexion : connexion sans variables de scénario (identifiants fixes), endpoint de vérification facultatif appelé avec les cookies de la session ;
+  - démo : banking-test-api, `POST /session/login`, cookie `BANK_SESSION`, `SESSION_TTL_SECONDS` (durée de vie fixe depuis la connexion), `SESSION_EXPIRED=redirect`, `CSRF_LOGIN=1` ;
+  - OAuth2 (Client Credentials, Password, `refresh_token`) étudié mais reporté, sans besoin confirmé ; Authorization Code exclu.
 - **Journal d'audit** : 365 jours ; événements Keycloak : 365 jours.
 - **Migration de Keycloak vers PostgreSQL** :
   - validée mais pas encore faite : Keycloak tourne en `start-dev` avec H2 dans son conteneur ;

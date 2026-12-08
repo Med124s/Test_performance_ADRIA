@@ -108,7 +108,7 @@ Toujours disponible, sans réglage : `POST /session/login` ouvre une session et 
 | `SESSION_EXPIRED` | Réponse à une requête dont le cookie de session est expiré ou inconnu : `401`, ou `redirect` = `302` vers `/session/login` (comme Spring Security). Sans aucun identifiant, la réponse reste `401` | `401` |
 | `CSRF_LOGIN` | `1` : la connexion exige le jeton CSRF (en-tête `X-CSRF-Token`, obtenu sans être connecté par `GET /api/csrf`), puis le jeton change à la connexion. Suppose `CSRF_MODE=session` (avertissement au démarrage sinon) | non défini = non |
 
-Les réglages appliqués sont affichés au démarrage (ligne « Sessions (POST /session/login) »). Réglages côté LoadPilot (application, onglet Authentification, type **Session**) :
+Les réglages appliqués sont affichés au démarrage (ligne « Sessions (POST /session/login) »). Démonstration guidée : `docs/demo/GUIDE_DEMO_SESSION.md`. Réglages côté LoadPilot (application, onglet Authentification, type **Session**) :
 
 | Champ | Valeur |
 |---|---|
