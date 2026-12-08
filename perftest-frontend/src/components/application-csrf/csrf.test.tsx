@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import CsrfFields from './CsrfFields'
+import { infoTipText } from '../infoTipTestUtils'
 import {
   CsrfForm, EMPTY_CSRF_FORM, authHeaderOf, csrfFormFromResponse, csrfFormToRequest, validateCsrfForm,
 } from './csrfModel'
@@ -82,7 +83,7 @@ describe('Protection CSRF : formulaire', () => {
   it('désactivée : seule la case est proposée', () => {
     const onChange = renderFields(EMPTY_CSRF_FORM)
     expect(screen.queryByLabelText(/Endpoint du jeton/)).toBeNull()
-    fireEvent.click(screen.getByLabelText(/Protection CSRF/))
+    fireEvent.click(screen.getByRole('switch', { name: /Protection CSRF/ }))
     expect(onChange).toHaveBeenCalledWith({ ...EMPTY_CSRF_FORM, enabled: true })
   })
 
@@ -109,17 +110,20 @@ describe('Protection CSRF : formulaire', () => {
     const onChange = renderFields(enabled(), vi.fn(), 'LOGIN_TOKEN')
     fireEvent.click(screen.getByRole('radio', { name: 'Partagée' }))
     expect(onChange).toHaveBeenLastCalledWith(enabled({ scope: 'SHARED' }))
-    expect(screen.queryByText(/n’est proposée qu’avec la Connexion auto ou OAuth2/)).toBeNull()
+    // Explication de la portée : dans l'info-bulle de « Portée du jeton », pas en texte permanent.
+    const scopeTip = () => infoTipText(document.getElementById('csrf-scope-label')!)
+    expect(scopeTip()).not.toMatch(/n’est proposée qu’avec la Connexion auto ou OAuth2/)
     cleanup()
     renderFields(enabled({ scope: 'SHARED' }), vi.fn(), 'OAUTH2_CLIENT_CREDENTIALS')
     expect(screen.getByRole('radio', { name: 'Partagée' })).toHaveAttribute('aria-checked', 'true')
-    expect(screen.getByText(/lié au jeton de l’application \(Connexion auto ou OAuth2\)/)).toBeInTheDocument()
+    expect(scopeTip()).toMatch(/lié au jeton de l’application \(Connexion auto ou OAuth2\)/)
+    expect(screen.queryByText(/lié au jeton de l’application/)).toBeNull()
     cleanup()
     // Même avec « partagée » saisie avant de changer d'authentification : absente, sans message d'erreur.
     renderFields(enabled({ scope: 'SHARED' }))
     expect(screen.queryByRole('radio', { name: 'Partagée' })).toBeNull()
     expect(screen.getByRole('radio', { name: 'Par utilisateur virtuel' })).toHaveAttribute('aria-checked', 'true')
-    expect(screen.getByText(/La portée partagée n’est proposée qu’avec la Connexion auto ou OAuth2/)).toBeInTheDocument()
+    expect(scopeTip()).toMatch(/La portée partagée n’est proposée qu’avec la Connexion auto ou OAuth2/)
     expect(screen.queryByText(/choisissez/)).toBeNull()
   })
 

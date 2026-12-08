@@ -71,9 +71,16 @@ try {
     await dialog().getByRole('radiogroup', { name: 'Type d’authentification' }).getByRole('radio', { name: type }).click()
     await shot(`authentification-${name}`)
   }
-  const csrf = page.getByLabel(/Protection CSRF/)
+  const csrf = page.getByRole('switch', { name: /Protection CSRF/ })
   if (!(await csrf.isChecked())) await csrf.check()
   await shot('authentification-oauth2-csrf')
+  // Une explication ouverte : info-bulle de la portée du jeton CSRF.
+  const scopeTip = page.locator('#csrf-scope-label').getByRole('button', { name: 'Aide' })
+  if (await scopeTip.count()) {
+    await scopeTip.hover()
+    await shot('authentification-infobulle-ouverte')
+    await page.mouse.move(0, 0)
+  }
   await page.getByRole('tab', { name: /Réseau/ }).click()
   await shot('modifier-reseau')
   await page.getByRole('tab', { name: /Monitoring/ }).click()

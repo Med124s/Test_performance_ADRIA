@@ -120,7 +120,7 @@ describe('Applications — enregistrer et tester', () => {
     // Correction : le bouton devient "Enregistrer et tester" et fait un PUT.
     api.update.mockResolvedValue(app())
     api.test.mockResolvedValueOnce(result('CONNECTED', 'Application joignable (HTTP 200).'))
-    fireEvent.change(screen.getByPlaceholderText(/enregistré — laisser vide pour conserver/), { target: { value: 'TEST-TOKEN-123' } })
+    fireEvent.change(screen.getByLabelText(/^Jeton/), { target: { value: 'TEST-TOKEN-123' } })
     fireEvent.click(screen.getByRole('button', { name: /Enregistrer et tester/ }))
 
     await screen.findByText('Application joignable (HTTP 200).', { selector: '.aa-result-message' }, { timeout: 3000 })
@@ -386,7 +386,7 @@ describe('Applications — onglets de la modale', () => {
     // Authentification « Aucune » mais CSRF activée : l'onglet est marqué configuré.
     expect(marker('auth')).toHaveClass('configured')
     fireEvent.click(tab(/Authentification/))
-    expect(screen.getByLabelText(/Protection CSRF/)).toBeChecked()
+    expect(screen.getByRole('switch', { name: /Protection CSRF/ })).toBeChecked()
     expect(screen.getByLabelText(/Nom du cookie/)).toHaveValue('XSRF-TOKEN')
 
     // Portée partagée réservée à la Connexion auto : absente ici.

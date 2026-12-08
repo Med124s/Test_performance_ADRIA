@@ -2,6 +2,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import ApplicationAuthFields, { AuthForm, EMPTY_AUTH_FORM } from './ApplicationAuthFields'
 import { BackendApplicationAuthType } from '../../types/backendContracts'
+import { allInfoTipTexts, infoTipText } from '../infoTipTestUtils'
 
 // Champs obligatoires de l'authentification : libellé relié au champ, astérisque rouge, champ annoncé obligatoire.
 
@@ -32,10 +33,11 @@ describe('Authentification : champs obligatoires', () => {
 
   it('facultatifs sans astérisque ; chaque libellé de champ est relié à son champ', () => {
     renderType('LOGIN_TOKEN')
-    for (const label of [/^En-tête$/, /^Préfixe$/]) {
+    for (const label of [/^En-tête\s*optionnel$/, /^Préfixe\s*optionnel$/]) {
       const field = screen.getByLabelText(label)
       expect(field).not.toHaveAttribute('aria-required')
       expect(document.querySelector(`label[for="${field.id}"] .pt-required`)).toBeNull()
+      expect(document.querySelector(`label[for="${field.id}"] .pt-optional`)?.textContent).toBe('optionnel')
     }
     for (const type of REQUIRED.map(([t]) => t)) {
       cleanup()
@@ -52,5 +54,27 @@ describe('Authentification : champs obligatoires', () => {
         tokenHeaderName: null, tokenPrefix: null, verificationPath: '/me', tokenConfigured: true, apiKeyValueConfigured: false,
         passwordConfigured: false, loginBodyConfigured: false }} />)
     expect(screen.getByLabelText(/^Jeton/)).toHaveAttribute('aria-required', 'false')
+    // Badge à côté du libellé ; le champ vide dit quoi faire.
+    expect(screen.getByText('Enregistré')).toBeInTheDocument()
+    expect(screen.getByLabelText(/^Jeton/)).toHaveAttribute('placeholder', 'Laisser vide pour conserver')
+  })
+
+  it('explications dans des info-bulles, pas en texte permanent', () => {
+    renderType('OAUTH2_CLIENT_CREDENTIALS')
+    for (const text of [/Comment LoadPilot s’identifie/, /Client Credentials : LoadPilot demande un jeton/, /Jeton demandé une fois au lancement/]) {
+      expect(screen.queryByText(text)).toBeNull()
+      expect(allInfoTipTexts().some((tip) => text.test(tip))).toBe(true)
+    }
+    // Une ligne par type de la famille.
+    expect(infoTipText(screen.getByRole('group', { name: 'Identifiants fixes' })).split('\n')).toHaveLength(3)
+  })
+
+  it('types groupés par famille, dans un seul groupe de choix', () => {
+    renderType('NONE')
+    const types = screen.getByRole('radiogroup', { name: 'Type d’authentification' })
+    expect(types.querySelectorAll('[role="radio"]')).toHaveLength(7)
+    for (const [family, count] of [['Sans authentification', 1], ['Identifiants fixes', 3], ['Connexion par LoadPilot', 3]] as const) {
+      expect(screen.getByRole('group', { name: family }).querySelectorAll('[role="radio"]')).toHaveLength(count)
+    }
   })
 })

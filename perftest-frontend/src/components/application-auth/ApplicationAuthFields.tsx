@@ -9,7 +9,7 @@ import {
 } from '../../types/backendContracts'
 import { headerCaptureProblem, isSetCookie, joinHeaderCapture, splitHeaderCapture } from '../../utils/headerCapture'
 import InfoTip from '../InfoTip'
-import RequiredMark from '../RequiredMark'
+import RequiredMark, { Optional } from '../RequiredMark'
 import './applicationAuth.css'
 
 // Authentification de l'application testée : formulaire, validation et conversion en requête.
@@ -362,6 +362,13 @@ export const AUTH_TYPES: { type: BackendApplicationAuthType; label: string; icon
   { type: 'BASIC', label: 'Basic', icon: 'bi-person-lock', hint: 'Utilisateur et mot de passe (Authorization: Basic …).' },
 ]
 
+/** Familles de types, dans l'ordre affiché : sans authentification, identifiants fixes, connexion faite par LoadPilot. */
+const AUTH_TYPE_GROUPS: { label: string; types: BackendApplicationAuthType[] }[] = [
+  { label: 'Sans authentification', types: ['NONE'] },
+  { label: 'Identifiants fixes', types: ['BEARER_TOKEN', 'API_KEY', 'BASIC'] },
+  { label: 'Connexion par LoadPilot', types: ['LOGIN_TOKEN', 'SESSION_LOGIN', 'OAUTH2_CLIENT_CREDENTIALS'] },
+]
+
 export function authTypeLabel(type: BackendApplicationAuthType | undefined): string {
   return AUTH_TYPES.find((t) => t.type === type)?.label ?? 'Aucune'
 }
@@ -386,9 +393,14 @@ function resolveLoginUrl(baseUrl: string, path: string): string {
 function ApplicationAuthFields({ value, onChange, errors, showErrors, existing, baseUrl }: ApplicationAuthFieldsProps) {
   const set = (patch: Partial<AuthForm>) => onChange({ ...value, ...patch })
   const err = (field: keyof AuthForm) => (showErrors ? errors[field] : undefined)
-  const keptPlaceholder = (field: SecretField, fallback: string) =>
-    storedSecret(existing, value, field) ? '•••••• enregistré — laisser vide pour conserver' : fallback
-  const current = AUTH_TYPES.find((t) => t.type === value.type) ?? AUTH_TYPES[0]
+  const saved = (field: SecretField) => storedSecret(existing, value, field)
+  const keptPlaceholder = (field: SecretField, fallback: string) => (saved(field) ? 'Laisser vide pour conserver' : fallback)
+  const savedBadge = (field: SecretField) => saved(field) && (
+    <span className="aa-saved"><i className="bi bi-check-circle-fill" aria-hidden="true"></i>Enregistré</span>
+  )
+  /** Erreur du champ. */
+  const fieldMessage = (field: keyof AuthForm) => err(field) && <div className="aa-error">{err(field)}</div>
+  const typeOf = (type: BackendApplicationAuthType) => AUTH_TYPES.find((t) => t.type === type) ?? AUTH_TYPES[0]
 
   const preview = (() => {
     switch (value.type) {
@@ -406,335 +418,362 @@ function ApplicationAuthFields({ value, onChange, errors, showErrors, existing, 
   })()
 
   return (
-    <div className="aa-root">
-      <div className="aa-types" role="radiogroup" aria-label="Type d’authentification">
-        {AUTH_TYPES.map((t) => (
-          <button
-            key={t.type}
-            type="button"
-            role="radio"
-            aria-checked={value.type === t.type}
-            className={`aa-type ${value.type === t.type ? 'active' : ''}`}
-            onClick={() => set({ type: t.type })}
-          >
-            <i className={`bi ${t.icon}`}></i>
-            <span>{t.label}</span>
-          </button>
-        ))}
-      </div>
-      <div className="aa-hint">{current.hint}</div>
-
-      {value.type === 'BEARER_TOKEN' && (
-        <div className="aa-fields">
-          <label className="aa-label" htmlFor="aa-bearer-token">Jeton<RequiredMark /></label>
-          <input id="aa-bearer-token" className={`pt-form-control aa-mono ${err('token') ? 'is-invalid' : ''}`} type="password" autoComplete="off"
-            aria-required={!storedSecret(existing, value, 'token')}
-            placeholder={keptPlaceholder('token', 'ex : eyJhbGciOi… ou TEST-TOKEN-123')} value={value.token} onChange={(e) => set({ token: e.target.value })} />
-          {err('token') && <div className="aa-error">{err('token')}</div>}
+    <section className="aa-section" aria-labelledby="aa-auth-title">
+      <div className="aa-section-head">
+        <div>
+          <h6 className="aa-section-title" id="aa-auth-title">
+            <i className="bi bi-shield-lock" aria-hidden="true"></i>Authentification
+            <InfoTip text="Comment LoadPilot s’identifie auprès de l’application, pour chaque requête du test." />
+          </h6>
         </div>
-      )}
-
-      {value.type === 'API_KEY' && (
-        <div className="aa-fields">
-          <div className="aa-row">
-            <div>
-              <span className="aa-label" id="aa-apikey-location-label">Envoyer la clé dans</span>
-              <div className="aa-segmented" role="group" aria-labelledby="aa-apikey-location-label">
-                {(['HEADER', 'QUERY'] as BackendApiKeyLocation[]).map((loc) => (
-                  <button key={loc} type="button" className={value.apiKeyLocation === loc ? 'active' : ''} onClick={() => set({ apiKeyLocation: loc, apiKeyName: loc === 'QUERY' && value.apiKeyName === 'X-API-Key' ? 'api_key' : loc === 'HEADER' && value.apiKeyName === 'api_key' ? 'X-API-Key' : value.apiKeyName })}>
-                    {loc === 'HEADER' ? 'En-tête' : 'Paramètre d’URL'}
+      </div>
+      <div className="aa-section-body aa-root">
+        <div className="aa-type-groups" role="radiogroup" aria-label="Type d’authentification">
+          {AUTH_TYPE_GROUPS.map((group) => (
+            <div key={group.label} className="aa-type-group" role="group" aria-label={group.label}>
+              <span className="aa-type-group-label">
+                {group.label}
+                <InfoTip text={group.types.map(typeOf).map((t) => `${t.label} : ${t.hint}`).join('\n')} />
+              </span>
+              <div className="aa-type-group-options">
+                {group.types.map(typeOf).map((t) => (
+                  <button
+                    key={t.type}
+                    type="button"
+                    role="radio"
+                    aria-checked={value.type === t.type}
+                    className={`aa-type ${value.type === t.type ? 'active' : ''}`}
+                    onClick={() => set({ type: t.type })}
+                  >
+                    <i className={`bi ${t.icon}`} aria-hidden="true"></i>
+                    <span>{t.label}</span>
                   </button>
                 ))}
               </div>
             </div>
-            <div className="aa-grow">
-              <label className="aa-label" htmlFor="aa-apikey-name">Nom<RequiredMark /></label>
-              <input id="aa-apikey-name" aria-required className={`pt-form-control aa-mono ${err('apiKeyName') ? 'is-invalid' : ''}`} value={value.apiKeyName} onChange={(e) => set({ apiKeyName: e.target.value })} />
-              {err('apiKeyName') && <div className="aa-error">{err('apiKeyName')}</div>}
-            </div>
-          </div>
-          <label className="aa-label" htmlFor="aa-apikey-value">Valeur de la clé<RequiredMark /></label>
-          <input id="aa-apikey-value" className={`pt-form-control aa-mono ${err('apiKeyValue') ? 'is-invalid' : ''}`} type="password" autoComplete="off"
-            aria-required={!storedSecret(existing, value, 'apiKeyValue')}
-            placeholder={keptPlaceholder('apiKeyValue', 'ex : DEMO-API-KEY-2026')} value={value.apiKeyValue} onChange={(e) => set({ apiKeyValue: e.target.value })} />
-          {err('apiKeyValue') && <div className="aa-error">{err('apiKeyValue')}</div>}
+          ))}
         </div>
-      )}
 
-      {value.type === 'BASIC' && (
-        <div className="aa-fields">
-          <div className="aa-row">
-            <div className="aa-grow">
-              <label className="aa-label" htmlFor="aa-basic-username">Utilisateur<RequiredMark /></label>
-              <input id="aa-basic-username" aria-required className={`pt-form-control ${err('username') ? 'is-invalid' : ''}`} autoComplete="off" value={value.username} onChange={(e) => set({ username: e.target.value })} placeholder="ex : agent001" />
-              {err('username') && <div className="aa-error">{err('username')}</div>}
-            </div>
-            <div className="aa-grow">
-              <label className="aa-label" htmlFor="aa-basic-password">Mot de passe<RequiredMark /></label>
-              <input id="aa-basic-password" className={`pt-form-control ${err('password') ? 'is-invalid' : ''}`} type="password" autoComplete="new-password"
-                aria-required={!storedSecret(existing, value, 'password')}
-                placeholder={keptPlaceholder('password', '••••••')} value={value.password} onChange={(e) => set({ password: e.target.value })} />
-              {err('password') && <div className="aa-error">{err('password')}</div>}
-            </div>
+        {value.type === 'BEARER_TOKEN' && (
+          <div className="aa-fields">
+            <div className="aa-subtitle">Identifiants</div>
+            <label className="aa-label" htmlFor="aa-bearer-token">Jeton<RequiredMark />{savedBadge('token')}</label>
+            <input id="aa-bearer-token" className={`pt-form-control aa-mono ${err('token') ? 'is-invalid' : ''}`} type="password" autoComplete="off"
+              aria-required={!storedSecret(existing, value, 'token')}
+              placeholder={keptPlaceholder('token', 'ex : eyJhbGciOi… ou TEST-TOKEN-123')} value={value.token} onChange={(e) => set({ token: e.target.value })} />
+            {fieldMessage('token')}
           </div>
-        </div>
-      )}
+        )}
 
-      {value.type === 'LOGIN_TOKEN' && (
-        <div className="aa-fields">
-          <label className="aa-label" htmlFor="aa-login-path">Endpoint de connexion (POST)<RequiredMark /></label>
-          <div className="aa-inline">
-            <span className="aa-method">POST</span>
-            <input id="aa-login-path" aria-required className={`pt-form-control aa-mono ${err('loginPath') ? 'is-invalid' : ''}`} value={value.loginPath} onChange={(e) => set({ loginPath: e.target.value })} placeholder="/api/auth/login" />
-          </div>
-          {err('loginPath') ? (
-            <div className="aa-error">{err('loginPath')}</div>
-          ) : baseUrl?.trim() && value.loginPath.trim() ? (
-            <div className="aa-help">Appel réel : <code>POST {resolveLoginUrl(baseUrl.trim(), value.loginPath.trim())}</code></div>
-          ) : null}
-
-          <label className="aa-label" htmlFor="aa-login-body">Identifiants envoyés (JSON)<RequiredMark /></label>
-          <textarea id="aa-login-body" className={`pt-form-control aa-mono ${err('loginBody') ? 'is-invalid' : ''}`} rows={4} spellCheck={false}
-            aria-required={!storedSecret(existing, value, 'loginBody')}
-            placeholder={keptPlaceholder('loginBody', '{"username": "…", "password": "…"}')} value={value.loginBody} onChange={(e) => set({ loginBody: e.target.value })} />
-          {err('loginBody') && <div className="aa-error">{err('loginBody')}</div>}
-
-          <span className="aa-label" id="aa-login-source-label">
-            Lire le jeton dans
-            <InfoTip text="Le jeton est aussi disponible dans vos étapes via ${authToken}." />
-          </span>
-          <div className="aa-segmented mb-2" role="group" aria-labelledby="aa-login-source-label">
-            {(['JSON', 'HEADER'] as BackendCaptureSource[]).map((source) => (
-              <button key={source} type="button" className={value.tokenSource === source ? 'active' : ''}
-                onClick={() => set({ tokenSource: source, tokenJsonPath: source === value.tokenSource ? value.tokenJsonPath : source === 'JSON' ? '$.token' : '' })}>
-                {source === 'JSON' ? 'Corps JSON' : 'En-tête de réponse'}
-              </button>
-            ))}
-          </div>
-          <div className="aa-row">
-            {value.tokenSource === 'HEADER' ? (
-              <div className="aa-grow">
-                <label className="aa-label" htmlFor="aa-login-token-header">En-tête de réponse<RequiredMark /></label>
-                <input id="aa-login-token-header" aria-required className={`pt-form-control aa-mono ${err('tokenJsonPath') ? 'is-invalid' : ''}`} value={splitHeaderCapture(value.tokenJsonPath).header}
-                  onChange={(e) => set({ tokenJsonPath: joinHeaderCapture(e.target.value, splitHeaderCapture(value.tokenJsonPath).cookie) })}
-                  placeholder="X-Auth-Token" aria-label="En-tête de réponse qui contient le jeton" />
-                {isSetCookie(splitHeaderCapture(value.tokenJsonPath).header) && (
-                  <input className="pt-form-control aa-mono mt-1" value={splitHeaderCapture(value.tokenJsonPath).cookie}
-                    onChange={(e) => set({ tokenJsonPath: joinHeaderCapture(splitHeaderCapture(value.tokenJsonPath).header, e.target.value) })}
-                    placeholder="Nom du cookie (ex : SESSIONID)" aria-label="Nom du cookie qui contient le jeton" />
-                )}
-                {err('tokenJsonPath') && <div className="aa-error">{err('tokenJsonPath')}</div>}
+        {value.type === 'API_KEY' && (
+          <div className="aa-fields">
+            <div className="aa-subtitle">Identifiants</div>
+            <div className="aa-row">
+              <div>
+                <span className="aa-label" id="aa-apikey-location-label">Envoyer la clé dans</span>
+                <div className="aa-segmented" role="group" aria-labelledby="aa-apikey-location-label">
+                  {(['HEADER', 'QUERY'] as BackendApiKeyLocation[]).map((loc) => (
+                    <button key={loc} type="button" className={value.apiKeyLocation === loc ? 'active' : ''} onClick={() => set({ apiKeyLocation: loc, apiKeyName: loc === 'QUERY' && value.apiKeyName === 'X-API-Key' ? 'api_key' : loc === 'HEADER' && value.apiKeyName === 'api_key' ? 'X-API-Key' : value.apiKeyName })}>
+                      {loc === 'HEADER' ? 'En-tête' : 'Paramètre d’URL'}
+                    </button>
+                  ))}
+                </div>
               </div>
-            ) : (
               <div className="aa-grow">
-                <label className="aa-label" htmlFor="aa-login-token-path">Chemin du token<RequiredMark /></label>
-                <input id="aa-login-token-path" aria-required className={`pt-form-control aa-mono ${err('tokenJsonPath') ? 'is-invalid' : ''}`} value={value.tokenJsonPath} onChange={(e) => set({ tokenJsonPath: e.target.value })} placeholder="$.token" />
-                {err('tokenJsonPath') && <div className="aa-error">{err('tokenJsonPath')}</div>}
+                <label className="aa-label" htmlFor="aa-apikey-name">Nom<RequiredMark /></label>
+                <input id="aa-apikey-name" aria-required className={`pt-form-control aa-mono ${err('apiKeyName') ? 'is-invalid' : ''}`} value={value.apiKeyName} onChange={(e) => set({ apiKeyName: e.target.value })} />
+                {err('apiKeyName') && <div className="aa-error">{err('apiKeyName')}</div>}
               </div>
-            )}
-            <div className="aa-grow">
-              <label className="aa-label" htmlFor="aa-login-header-name">En-tête</label>
-              <input id="aa-login-header-name" className={`pt-form-control aa-mono ${err('tokenHeaderName') ? 'is-invalid' : ''}`} value={value.tokenHeaderName} onChange={(e) => set({ tokenHeaderName: e.target.value })} placeholder="Authorization" />
-              {err('tokenHeaderName') && <div className="aa-error">{err('tokenHeaderName')}</div>}
             </div>
-            <div style={{ width: '110px' }}>
-              <label className="aa-label" htmlFor="aa-login-prefix">Préfixe</label>
-              <input id="aa-login-prefix" className={`pt-form-control aa-mono ${err('tokenPrefix') ? 'is-invalid' : ''}`} value={value.tokenPrefix} onChange={(e) => set({ tokenPrefix: e.target.value })} placeholder="(aucun)" />
-              {err('tokenPrefix') && <div className="aa-error">{err('tokenPrefix')}</div>}
-            </div>
+            <label className="aa-label" htmlFor="aa-apikey-value">Valeur de la clé<RequiredMark />{savedBadge('apiKeyValue')}</label>
+            <input id="aa-apikey-value" className={`pt-form-control aa-mono ${err('apiKeyValue') ? 'is-invalid' : ''}`} type="password" autoComplete="off"
+              aria-required={!storedSecret(existing, value, 'apiKeyValue')}
+              placeholder={keptPlaceholder('apiKeyValue', 'ex : DEMO-API-KEY-2026')} value={value.apiKeyValue} onChange={(e) => set({ apiKeyValue: e.target.value })} />
+            {fieldMessage('apiKeyValue')}
           </div>
-        </div>
-      )}
+        )}
 
-      {value.type === 'SESSION_LOGIN' && (
-        <div className="aa-fields">
-          <label className="aa-label" htmlFor="aa-session-login-path">Endpoint de connexion (POST)<RequiredMark /></label>
-          <div className="aa-inline">
-            <span className="aa-method">POST</span>
-            <input id="aa-session-login-path" aria-required className={`pt-form-control aa-mono ${err('loginPath') ? 'is-invalid' : ''}`} value={value.loginPath}
-              onChange={(e) => set({ loginPath: e.target.value })} placeholder="/login" spellCheck={false} />
-          </div>
-          {err('loginPath') ? (
-            <div className="aa-error">{err('loginPath')}</div>
-          ) : baseUrl?.trim() && value.loginPath.trim() ? (
-            <div className="aa-help">Appel réel : <code>POST {resolveLoginUrl(baseUrl.trim(), value.loginPath.trim())}</code></div>
-          ) : null}
-
-          <span className="aa-label" id="aa-session-format-label">Envoyer les identifiants en</span>
-          <div className="aa-segmented mb-1" role="radiogroup" aria-labelledby="aa-session-format-label">
-            {(['JSON', 'FORM'] as BackendLoginBodyFormat[]).map((format) => (
-              <button key={format} type="button" role="radio" aria-checked={value.loginBodyFormat === format}
-                className={value.loginBodyFormat === format ? 'active' : ''} onClick={() => set({ loginBodyFormat: format })}>
-                {format === 'JSON' ? 'Corps JSON' : 'Formulaire'}
-              </button>
-            ))}
-          </div>
-
-          <label className="aa-label" htmlFor="aa-session-body">
-            {value.loginBodyFormat === 'FORM' ? 'Champs du formulaire (JSON)' : 'Identifiants envoyés (JSON)'}<RequiredMark />
-            <InfoTip text="Variables ${…} du CSV ou du scénario acceptées : chaque utilisateur virtuel se connecte avec les siennes (ex : une ligne du CSV par utilisateur virtuel)." />
-          </label>
-          <textarea id="aa-session-body" aria-required={!storedSecret(existing, value, 'loginBody')} className={`pt-form-control aa-mono ${err('loginBody') ? 'is-invalid' : ''}`} rows={4} spellCheck={false}
-            placeholder={keptPlaceholder('loginBody', '{"username": "${username}", "password": "${password}"}')} value={value.loginBody}
-            onChange={(e) => set({ loginBody: e.target.value })} />
-          {err('loginBody') ? (
-            <div className="aa-error">{err('loginBody')}</div>
-          ) : value.loginBodyFormat === 'FORM' ? (
-            <div className="aa-help">Envoyés comme un formulaire : <code>username=…&amp;password=…</code></div>
-          ) : null}
-
-          <div className="aa-row">
-            <div className="aa-grow">
-              <label className="aa-label" htmlFor="aa-session-cookie">
-                Cookie de session
-                <InfoTip text="Facultatif. S’il est indiqué, une connexion qui ne pose pas ce cookie est un échec." />
-              </label>
-              <input id="aa-session-cookie" className={`pt-form-control aa-mono ${err('sessionCookieName') ? 'is-invalid' : ''}`} value={value.sessionCookieName}
-                onChange={(e) => set({ sessionCookieName: e.target.value })} placeholder="ex : JSESSIONID" spellCheck={false} />
-              {err('sessionCookieName') && <div className="aa-error">{err('sessionCookieName')}</div>}
-            </div>
-            <div className="aa-grow">
-              <label className="aa-label" htmlFor="aa-session-page">
-                Page de connexion
-                <InfoTip text="Facultatif. Une redirection vers cette page signale une session expirée : l’utilisateur virtuel se reconnecte. Par défaut : l’endpoint de connexion." />
-              </label>
-              <input id="aa-session-page" className={`pt-form-control aa-mono ${err('loginPagePath') ? 'is-invalid' : ''}`} value={value.loginPagePath}
-                onChange={(e) => set({ loginPagePath: e.target.value })} placeholder={value.loginPath.trim() || '/login'} spellCheck={false} />
-              {err('loginPagePath') && <div className="aa-error">{err('loginPagePath')}</div>}
+        {value.type === 'BASIC' && (
+          <div className="aa-fields">
+            <div className="aa-subtitle">Identifiants</div>
+            <div className="aa-row">
+              <div className="aa-grow">
+                <label className="aa-label" htmlFor="aa-basic-username">Utilisateur<RequiredMark /></label>
+                <input id="aa-basic-username" aria-required className={`pt-form-control ${err('username') ? 'is-invalid' : ''}`} autoComplete="off" value={value.username} onChange={(e) => set({ username: e.target.value })} placeholder="ex : agent001" />
+                {err('username') && <div className="aa-error">{err('username')}</div>}
+              </div>
+              <div className="aa-grow">
+                <label className="aa-label" htmlFor="aa-basic-password">Mot de passe<RequiredMark />{savedBadge('password')}</label>
+                <input id="aa-basic-password" className={`pt-form-control ${err('password') ? 'is-invalid' : ''}`} type="password" autoComplete="new-password"
+                  aria-required={!storedSecret(existing, value, 'password')}
+                  placeholder={keptPlaceholder('password', '••••••')} value={value.password} onChange={(e) => set({ password: e.target.value })} />
+                {fieldMessage('password')}
+              </div>
             </div>
           </div>
+        )}
 
-          <label className="aa-label" htmlFor="aa-session-verification">
-            Endpoint de vérification
-            <InfoTip text="Facultatif. Le test de connexion l’appelle avec les cookies de la session : il doit répondre 2xx." />
-          </label>
-          <div className="aa-inline">
-            <span className="aa-method">GET</span>
-            <input id="aa-session-verification" className={`pt-form-control aa-mono ${err('verificationPath') ? 'is-invalid' : ''}`}
-              value={value.verificationPath} onChange={(e) => set({ verificationPath: e.target.value })} placeholder="ex : /api/account/balance" spellCheck={false} />
+        {value.type === 'LOGIN_TOKEN' && (
+          <div className="aa-fields">
+            <div className="aa-subtitle">Connexion</div>
+            <label className="aa-label" htmlFor="aa-login-path">Endpoint de connexion (POST)<RequiredMark /></label>
+            <div className="aa-inline">
+              <span className="aa-method">POST</span>
+              <input id="aa-login-path" aria-required className={`pt-form-control aa-mono ${err('loginPath') ? 'is-invalid' : ''}`} value={value.loginPath} onChange={(e) => set({ loginPath: e.target.value })} placeholder="/api/auth/login" />
+            </div>
+            {err('loginPath') ? (
+              <div className="aa-error">{err('loginPath')}</div>
+            ) : baseUrl?.trim() && value.loginPath.trim() ? (
+              <div className="aa-help">Appel réel : <code>POST {resolveLoginUrl(baseUrl.trim(), value.loginPath.trim())}</code></div>
+            ) : null}
+
+            <label className="aa-label" htmlFor="aa-login-body">Identifiants envoyés (JSON)<RequiredMark />{savedBadge('loginBody')}</label>
+            <textarea id="aa-login-body" className={`pt-form-control aa-mono ${err('loginBody') ? 'is-invalid' : ''}`} rows={4} spellCheck={false}
+              aria-required={!storedSecret(existing, value, 'loginBody')}
+              placeholder={keptPlaceholder('loginBody', '{"username": "…", "password": "…"}')} value={value.loginBody} onChange={(e) => set({ loginBody: e.target.value })} />
+            {fieldMessage('loginBody')}
+
+            <div className="aa-subtitle">Jeton</div>
+            <span className="aa-label" id="aa-login-source-label">
+              Lire le jeton dans
+              <InfoTip text="Le jeton est aussi disponible dans vos étapes via ${authToken}." />
+            </span>
+            <div className="aa-segmented mb-2" role="group" aria-labelledby="aa-login-source-label">
+              {(['JSON', 'HEADER'] as BackendCaptureSource[]).map((source) => (
+                <button key={source} type="button" className={value.tokenSource === source ? 'active' : ''}
+                  onClick={() => set({ tokenSource: source, tokenJsonPath: source === value.tokenSource ? value.tokenJsonPath : source === 'JSON' ? '$.token' : '' })}>
+                  {source === 'JSON' ? 'Corps JSON' : 'En-tête de réponse'}
+                </button>
+              ))}
+            </div>
+            <div className="aa-row">
+              {value.tokenSource === 'HEADER' ? (
+                <div className="aa-grow">
+                  <label className="aa-label" htmlFor="aa-login-token-header">En-tête de réponse<RequiredMark /></label>
+                  <input id="aa-login-token-header" aria-required className={`pt-form-control aa-mono ${err('tokenJsonPath') ? 'is-invalid' : ''}`} value={splitHeaderCapture(value.tokenJsonPath).header}
+                    onChange={(e) => set({ tokenJsonPath: joinHeaderCapture(e.target.value, splitHeaderCapture(value.tokenJsonPath).cookie) })}
+                    placeholder="X-Auth-Token" aria-label="En-tête de réponse qui contient le jeton" />
+                  {isSetCookie(splitHeaderCapture(value.tokenJsonPath).header) && (
+                    <input className="pt-form-control aa-mono mt-1" value={splitHeaderCapture(value.tokenJsonPath).cookie}
+                      onChange={(e) => set({ tokenJsonPath: joinHeaderCapture(splitHeaderCapture(value.tokenJsonPath).header, e.target.value) })}
+                      placeholder="Nom du cookie (ex : SESSIONID)" aria-label="Nom du cookie qui contient le jeton" />
+                  )}
+                  {err('tokenJsonPath') && <div className="aa-error">{err('tokenJsonPath')}</div>}
+                </div>
+              ) : (
+                <div className="aa-grow">
+                  <label className="aa-label" htmlFor="aa-login-token-path">Chemin du token<RequiredMark /></label>
+                  <input id="aa-login-token-path" aria-required className={`pt-form-control aa-mono ${err('tokenJsonPath') ? 'is-invalid' : ''}`} value={value.tokenJsonPath} onChange={(e) => set({ tokenJsonPath: e.target.value })} placeholder="$.token" />
+                  {err('tokenJsonPath') && <div className="aa-error">{err('tokenJsonPath')}</div>}
+                </div>
+              )}
+              <div className="aa-grow">
+                <label className="aa-label" htmlFor="aa-login-header-name">En-tête<Optional /></label>
+                <input id="aa-login-header-name" className={`pt-form-control aa-mono ${err('tokenHeaderName') ? 'is-invalid' : ''}`} value={value.tokenHeaderName} onChange={(e) => set({ tokenHeaderName: e.target.value })} placeholder="Authorization" />
+                {err('tokenHeaderName') && <div className="aa-error">{err('tokenHeaderName')}</div>}
+              </div>
+              <div style={{ width: '110px' }}>
+                <label className="aa-label" htmlFor="aa-login-prefix">Préfixe<Optional /></label>
+                <input id="aa-login-prefix" className={`pt-form-control aa-mono ${err('tokenPrefix') ? 'is-invalid' : ''}`} value={value.tokenPrefix} onChange={(e) => set({ tokenPrefix: e.target.value })} placeholder="(aucun)" />
+                {err('tokenPrefix') && <div className="aa-error">{err('tokenPrefix')}</div>}
+              </div>
+            </div>
           </div>
-          {err('verificationPath') && <div className="aa-error">{err('verificationPath')}</div>}
+        )}
 
-          <div className="form-check mt-2">
-            <input className="form-check-input" type="checkbox" id="aa-session-relogin" checked={value.reloginEachIteration}
-              onChange={(e) => set({ reloginEachIteration: e.target.checked })} />
-            <label className="form-check-label" htmlFor="aa-session-relogin" style={{ fontSize: '13px' }}>
-              Se reconnecter à chaque itération
+        {value.type === 'SESSION_LOGIN' && (
+          <div className="aa-fields">
+            <div className="aa-subtitle">Connexion</div>
+            <label className="aa-label" htmlFor="aa-session-login-path">Endpoint de connexion (POST)<RequiredMark /></label>
+            <div className="aa-inline">
+              <span className="aa-method">POST</span>
+              <input id="aa-session-login-path" aria-required className={`pt-form-control aa-mono ${err('loginPath') ? 'is-invalid' : ''}`} value={value.loginPath}
+                onChange={(e) => set({ loginPath: e.target.value })} placeholder="/login" spellCheck={false} />
+            </div>
+            {err('loginPath') ? (
+              <div className="aa-error">{err('loginPath')}</div>
+            ) : baseUrl?.trim() && value.loginPath.trim() ? (
+              <div className="aa-help">Appel réel : <code>POST {resolveLoginUrl(baseUrl.trim(), value.loginPath.trim())}</code></div>
+            ) : null}
+
+            <span className="aa-label" id="aa-session-format-label">Envoyer les identifiants en</span>
+            <div className="aa-segmented mb-1" role="radiogroup" aria-labelledby="aa-session-format-label">
+              {(['JSON', 'FORM'] as BackendLoginBodyFormat[]).map((format) => (
+                <button key={format} type="button" role="radio" aria-checked={value.loginBodyFormat === format}
+                  className={value.loginBodyFormat === format ? 'active' : ''} onClick={() => set({ loginBodyFormat: format })}>
+                  {format === 'JSON' ? 'Corps JSON' : 'Formulaire'}
+                </button>
+              ))}
+            </div>
+
+            <label className="aa-label" htmlFor="aa-session-body">
+              {value.loginBodyFormat === 'FORM' ? 'Champs du formulaire (JSON)' : 'Identifiants envoyés (JSON)'}<RequiredMark />{savedBadge('loginBody')}
+              <InfoTip text={'Variables ${…} du CSV ou du scénario acceptées : chaque utilisateur virtuel se connecte avec les siennes (ex : une ligne du CSV par utilisateur virtuel).'
+              + (value.loginBodyFormat === 'FORM' ? '\nFormulaire : chaque champ du JSON est envoyé en application/x-www-form-urlencoded (username=…&password=…).' : '')} />
             </label>
-            <InfoTip text="Par défaut, chaque utilisateur virtuel garde sa session d’une itération à l’autre et ne se reconnecte qu’après une expiration." />
-          </div>
-        </div>
-      )}
+            <textarea id="aa-session-body" aria-required={!storedSecret(existing, value, 'loginBody')} className={`pt-form-control aa-mono ${err('loginBody') ? 'is-invalid' : ''}`} rows={4} spellCheck={false}
+              placeholder={keptPlaceholder('loginBody', '{"username": "${username}", "password": "${password}"}')} value={value.loginBody}
+              onChange={(e) => set({ loginBody: e.target.value })} />
+            {fieldMessage('loginBody')}
 
-      {value.type === 'OAUTH2_CLIENT_CREDENTIALS' && (
-        <div className="aa-fields">
-          <label className="aa-label" htmlFor="aa-oauth-token-url">
-            Point de jeton (POST)<RequiredMark />
-            <InfoTip text="URL complète du serveur d’autorisation (ex : https://auth.exemple.fr/realms/demo/protocol/openid-connect/token), ou chemin de l’application." />
-          </label>
-          <div className="aa-inline">
-            <span className="aa-method">POST</span>
-            <input id="aa-oauth-token-url" aria-required className={`pt-form-control aa-mono ${err('tokenUrl') ? 'is-invalid' : ''}`} value={value.tokenUrl}
-              onChange={(e) => set({ tokenUrl: e.target.value })} placeholder="https://auth.exemple.fr/oauth/token ou /oauth/token" spellCheck={false} />
-          </div>
-          {err('tokenUrl') ? (
-            <div className="aa-error">{err('tokenUrl')}</div>
-          ) : value.tokenUrl.trim() && (/^https?:\/\//i.test(value.tokenUrl.trim()) || baseUrl?.trim()) ? (
-            <div className="aa-help">Appel réel : <code>POST {resolveLoginUrl(baseUrl?.trim() ?? '', value.tokenUrl.trim())}</code> (grant_type=client_credentials)</div>
-          ) : null}
-
-          <div className="aa-row">
-            <div className="aa-grow">
-              <label className="aa-label" htmlFor="aa-oauth-client-id">Identifiant du client<RequiredMark /></label>
-              <input id="aa-oauth-client-id" aria-required className={`pt-form-control aa-mono ${err('clientId') ? 'is-invalid' : ''}`} autoComplete="off"
-                value={value.clientId} onChange={(e) => set({ clientId: e.target.value })} placeholder="client_id" spellCheck={false} />
-              {err('clientId') && <div className="aa-error">{err('clientId')}</div>}
-            </div>
-            <div className="aa-grow">
-              <label className="aa-label" htmlFor="aa-oauth-client-secret">Secret du client<RequiredMark /></label>
-              <input id="aa-oauth-client-secret" aria-required={!storedSecret(existing, value, 'clientSecret')} className={`pt-form-control aa-mono ${err('clientSecret') ? 'is-invalid' : ''}`} type="password"
-                autoComplete="new-password" placeholder={keptPlaceholder('clientSecret', 'client_secret')} value={value.clientSecret}
-                onChange={(e) => set({ clientSecret: e.target.value })} />
-              {err('clientSecret') && <div className="aa-error">{err('clientSecret')}</div>}
-            </div>
-          </div>
-
-          <span className="aa-label" id="aa-oauth-method-label">
-            Authentification du client
-            <InfoTip text="En-tête Basic : méthode par défaut d’OAuth2 (client_secret_basic). Dans le corps : client_id et client_secret ajoutés au formulaire (client_secret_post), si le serveur l’exige." />
-          </span>
-          <div className="aa-segmented mb-1" role="radiogroup" aria-labelledby="aa-oauth-method-label">
-            {(['CLIENT_SECRET_BASIC', 'CLIENT_SECRET_POST'] as BackendOAuthClientAuthMethod[]).map((method) => (
-              <button key={method} type="button" role="radio" aria-checked={value.clientAuthMethod === method}
-                className={value.clientAuthMethod === method ? 'active' : ''} onClick={() => set({ clientAuthMethod: method })}>
-                {method === 'CLIENT_SECRET_BASIC' ? 'En-tête Basic' : 'Dans le corps'}
-              </button>
-            ))}
-          </div>
-
-          <div className="aa-row">
-            <div className="aa-grow">
-              <label className="aa-label" htmlFor="aa-oauth-scope">
-                Portée
-                <InfoTip text="Facultative : valeurs séparées par des espaces (ex : read write). Vide : portée par défaut du client." />
-              </label>
-              <input id="aa-oauth-scope" className={`pt-form-control aa-mono ${err('scope') ? 'is-invalid' : ''}`} value={value.scope}
-                onChange={(e) => set({ scope: e.target.value })} placeholder="ex : read write" spellCheck={false} />
-              {err('scope') && <div className="aa-error">{err('scope')}</div>}
-            </div>
-            <div className="aa-grow">
-              <label className="aa-label" htmlFor="aa-oauth-verification">
-                Endpoint de vérification
-                <InfoTip text="Facultatif. Le test de connexion l’appelle sans jeton (401 ou 403 attendu) puis avec le jeton obtenu (2xx attendu)." />
-              </label>
-              <div className="aa-inline">
-                <span className="aa-method">GET</span>
-                <input id="aa-oauth-verification" className={`pt-form-control aa-mono ${err('verificationPath') ? 'is-invalid' : ''}`}
-                  value={value.verificationPath} onChange={(e) => set({ verificationPath: e.target.value })} placeholder="ex : /api/auth/verify" spellCheck={false} />
+            <div className="aa-subtitle">Détection de la session</div>
+            <div className="aa-row">
+              <div className="aa-grow">
+                <label className="aa-label" htmlFor="aa-session-cookie">
+                  Cookie de session<Optional />
+                  <InfoTip text="S’il est indiqué, une connexion qui ne pose pas ce cookie est un échec." />
+                </label>
+                <input id="aa-session-cookie" className={`pt-form-control aa-mono ${err('sessionCookieName') ? 'is-invalid' : ''}`} value={value.sessionCookieName}
+                  onChange={(e) => set({ sessionCookieName: e.target.value })} placeholder="ex : JSESSIONID" spellCheck={false} />
+                {err('sessionCookieName') && <div className="aa-error">{err('sessionCookieName')}</div>}
               </div>
-              {err('verificationPath') && <div className="aa-error">{err('verificationPath')}</div>}
+              <div className="aa-grow">
+                <label className="aa-label" htmlFor="aa-session-page">
+                  Page de connexion<Optional />
+                  <InfoTip text="Une redirection vers cette page signale une session expirée : l’utilisateur virtuel se reconnecte. Par défaut : l’endpoint de connexion." />
+                </label>
+                <input id="aa-session-page" className={`pt-form-control aa-mono ${err('loginPagePath') ? 'is-invalid' : ''}`} value={value.loginPagePath}
+                  onChange={(e) => set({ loginPagePath: e.target.value })} placeholder={value.loginPath.trim() || '/login'} spellCheck={false} />
+                {err('loginPagePath') && <div className="aa-error">{err('loginPagePath')}</div>}
+              </div>
+            </div>
+
+            <div className="aa-subtitle">Vérification et options</div>
+            <label className="aa-label" htmlFor="aa-session-verification">
+              Endpoint de vérification<Optional />
+              <InfoTip text="Le test de connexion l’appelle avec les cookies de la session : il doit répondre 2xx." />
+            </label>
+            <div className="aa-inline">
+              <span className="aa-method">GET</span>
+              <input id="aa-session-verification" className={`pt-form-control aa-mono ${err('verificationPath') ? 'is-invalid' : ''}`}
+                value={value.verificationPath} onChange={(e) => set({ verificationPath: e.target.value })} placeholder="ex : /api/account/balance" spellCheck={false} />
+            </div>
+            {err('verificationPath') && <div className="aa-error">{err('verificationPath')}</div>}
+
+            <div className="form-check mt-2">
+              <input className="form-check-input" type="checkbox" id="aa-session-relogin" checked={value.reloginEachIteration}
+                onChange={(e) => set({ reloginEachIteration: e.target.checked })} />
+              <label className="form-check-label" htmlFor="aa-session-relogin" style={{ fontSize: '13px' }}>
+                Se reconnecter à chaque itération
+              </label>
+              <InfoTip text="Par défaut, chaque utilisateur virtuel garde sa session d’une itération à l’autre et ne se reconnecte qu’après une expiration." />
             </div>
           </div>
-          <div className="aa-help">
-            Jeton demandé une fois au lancement et partagé par tous les utilisateurs virtuels ; renouvelé avant son expiration
-            (expires_in) et après un refus 401. Disponible dans vos étapes via <code>${'{authToken}'}</code>.
-          </div>
-        </div>
-      )}
+        )}
 
-      {CREDENTIAL_CHECK_TYPES.includes(value.type) && (
-        <div className="aa-fields">
-          <label className="aa-label" htmlFor="aa-verification-path">
-            Endpoint de vérification<RequiredMark />
-            <InfoTip text="Chemin protégé de l’application : il doit répondre 401 ou 403 sans identifiants. Le test l’appelle sans puis avec vos identifiants." />
-          </label>
-          <div className="aa-inline">
-            <span className="aa-method">GET</span>
-            <input
-              id="aa-verification-path"
-              aria-required
-              className={`pt-form-control aa-mono ${err('verificationPath') ? 'is-invalid' : ''}`}
-              value={value.verificationPath}
-              onChange={(e) => set({ verificationPath: e.target.value })}
-              placeholder="/api/auth/verify"
-              spellCheck={false}
-            />
-          </div>
-          {err('verificationPath') ? (
-            <div className="aa-error">{err('verificationPath')}</div>
-          ) : baseUrl?.trim() && value.verificationPath.trim() ? (
-            <div className="aa-help">Appel réel : <code>GET {resolveLoginUrl(baseUrl.trim(), value.verificationPath.trim())}</code></div>
-          ) : null}
-        </div>
-      )}
+        {value.type === 'OAUTH2_CLIENT_CREDENTIALS' && (
+          <div className="aa-fields">
+            <div className="aa-subtitle">Point de jeton</div>
+            <label className="aa-label" htmlFor="aa-oauth-token-url">
+              Point de jeton (POST)<RequiredMark />
+              <InfoTip text={'URL complète du serveur d’autorisation (ex : https://auth.exemple.fr/realms/demo/protocol/openid-connect/token), ou chemin de l’application.'
+                + '\nJeton demandé une fois au lancement et partagé par tous les utilisateurs virtuels ; renouvelé avant son expiration (expires_in) et après un refus 401. Disponible dans vos étapes via ${authToken}.'} />
+            </label>
+            <div className="aa-inline">
+              <span className="aa-method">POST</span>
+              <input id="aa-oauth-token-url" aria-required className={`pt-form-control aa-mono ${err('tokenUrl') ? 'is-invalid' : ''}`} value={value.tokenUrl}
+                onChange={(e) => set({ tokenUrl: e.target.value })} placeholder="https://auth.exemple.fr/oauth/token ou /oauth/token" spellCheck={false} />
+            </div>
+            {err('tokenUrl') ? (
+              <div className="aa-error">{err('tokenUrl')}</div>
+            ) : value.tokenUrl.trim() && (/^https?:\/\//i.test(value.tokenUrl.trim()) || baseUrl?.trim()) ? (
+              <div className="aa-help">Appel réel : <code>POST {resolveLoginUrl(baseUrl?.trim() ?? '', value.tokenUrl.trim())}</code></div>
+            ) : null}
 
+            <div className="aa-subtitle">Client</div>
+            <div className="aa-row">
+              <div className="aa-grow">
+                <label className="aa-label" htmlFor="aa-oauth-client-id">Identifiant du client<RequiredMark /></label>
+                <input id="aa-oauth-client-id" aria-required className={`pt-form-control aa-mono ${err('clientId') ? 'is-invalid' : ''}`} autoComplete="off"
+                  value={value.clientId} onChange={(e) => set({ clientId: e.target.value })} placeholder="client_id" spellCheck={false} />
+                {err('clientId') && <div className="aa-error">{err('clientId')}</div>}
+              </div>
+              <div className="aa-grow">
+                <label className="aa-label" htmlFor="aa-oauth-client-secret">Secret du client<RequiredMark />{savedBadge('clientSecret')}</label>
+                <input id="aa-oauth-client-secret" aria-required={!storedSecret(existing, value, 'clientSecret')} className={`pt-form-control aa-mono ${err('clientSecret') ? 'is-invalid' : ''}`} type="password"
+                  autoComplete="new-password" placeholder={keptPlaceholder('clientSecret', 'client_secret')} value={value.clientSecret}
+                  onChange={(e) => set({ clientSecret: e.target.value })} />
+                {fieldMessage('clientSecret')}
+              </div>
+            </div>
+
+            <span className="aa-label" id="aa-oauth-method-label">
+              Authentification du client
+              <InfoTip text="En-tête Basic : méthode par défaut d’OAuth2 (client_secret_basic). Dans le corps : client_id et client_secret ajoutés au formulaire (client_secret_post), si le serveur l’exige." />
+            </span>
+            <div className="aa-segmented mb-1" role="radiogroup" aria-labelledby="aa-oauth-method-label">
+              {(['CLIENT_SECRET_BASIC', 'CLIENT_SECRET_POST'] as BackendOAuthClientAuthMethod[]).map((method) => (
+                <button key={method} type="button" role="radio" aria-checked={value.clientAuthMethod === method}
+                  className={value.clientAuthMethod === method ? 'active' : ''} onClick={() => set({ clientAuthMethod: method })}>
+                  {method === 'CLIENT_SECRET_BASIC' ? 'En-tête Basic' : 'Dans le corps'}
+                </button>
+              ))}
+            </div>
+
+            <div className="aa-subtitle">Options</div>
+            <div className="aa-row">
+              <div className="aa-grow">
+                <label className="aa-label" htmlFor="aa-oauth-scope">
+                  Portée<Optional />
+                  <InfoTip text="Valeurs séparées par des espaces (ex : read write). Vide : portée par défaut du client." />
+                </label>
+                <input id="aa-oauth-scope" className={`pt-form-control aa-mono ${err('scope') ? 'is-invalid' : ''}`} value={value.scope}
+                  onChange={(e) => set({ scope: e.target.value })} placeholder="ex : read write" spellCheck={false} />
+                {err('scope') && <div className="aa-error">{err('scope')}</div>}
+              </div>
+              <div className="aa-grow">
+                <label className="aa-label" htmlFor="aa-oauth-verification">
+                  Endpoint de vérification<Optional />
+                  <InfoTip text="Le test de connexion l’appelle sans jeton (401 ou 403 attendu) puis avec le jeton obtenu (2xx attendu)." />
+                </label>
+                <div className="aa-inline">
+                  <span className="aa-method">GET</span>
+                  <input id="aa-oauth-verification" className={`pt-form-control aa-mono ${err('verificationPath') ? 'is-invalid' : ''}`}
+                    value={value.verificationPath} onChange={(e) => set({ verificationPath: e.target.value })} placeholder="ex : /api/auth/verify" spellCheck={false} />
+                </div>
+                {err('verificationPath') && <div className="aa-error">{err('verificationPath')}</div>}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {CREDENTIAL_CHECK_TYPES.includes(value.type) && (
+          <div className="aa-fields">
+            <div className="aa-subtitle">Vérification</div>
+            <label className="aa-label" htmlFor="aa-verification-path">
+              Endpoint de vérification<RequiredMark />
+              <InfoTip text="Chemin protégé de l’application : il doit répondre 401 ou 403 sans identifiants. Le test l’appelle sans puis avec vos identifiants." />
+            </label>
+            <div className="aa-inline">
+              <span className="aa-method">GET</span>
+              <input
+                id="aa-verification-path"
+                aria-required
+                className={`pt-form-control aa-mono ${err('verificationPath') ? 'is-invalid' : ''}`}
+                value={value.verificationPath}
+                onChange={(e) => set({ verificationPath: e.target.value })}
+                placeholder="/api/auth/verify"
+                spellCheck={false}
+              />
+            </div>
+            {err('verificationPath') ? (
+              <div className="aa-error">{err('verificationPath')}</div>
+            ) : baseUrl?.trim() && value.verificationPath.trim() ? (
+              <div className="aa-help">Appel réel : <code>GET {resolveLoginUrl(baseUrl.trim(), value.verificationPath.trim())}</code></div>
+            ) : null}
+          </div>
+        )}
+
+      </div>
       {preview && (
-        <div className="aa-preview">
-          <i className="bi bi-arrow-return-right"></i>
-          <span>Ajouté à chaque requête : <code>{preview}</code></span>
+        <div className="aa-section-foot">
+          <div className="aa-preview">
+            <i className="bi bi-arrow-return-right" aria-hidden="true"></i>
+            <span>Ajouté à chaque requête : <code>{preview}</code></span>
+          </div>
         </div>
       )}
-    </div>
+    </section>
   )
 }
 

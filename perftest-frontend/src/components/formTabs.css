@@ -36,5 +36,33 @@
 .ft-panel { min-height: 180px; }
 
 /* Infobulle « i » courte, au survol et au clavier. */
-.ft-info { color: var(--pt-text-muted); font-size: 12px; margin-left: 0.3rem; cursor: help; }
+.ft-info {
+  border: 0;
+  background: none;
+  padding: 0;
+  line-height: 1;
+  color: var(--pt-text-muted);
+  font-size: 12px;
+  margin-left: 0.3rem;
+  cursor: help;
+  vertical-align: baseline;
+}
+.ft-info:hover, .ft-info[aria-expanded="true"] { color: var(--pt-primary); }
 .ft-info:focus-visible { outline: 2px solid var(--pt-primary); outline-offset: 2px; border-radius: 50%; }
+.ft-info-bubble {
+  position: fixed;
+  z-index: 10050;
+  width: max-content;
+  padding: 0.5rem 0.7rem;
+  border-radius: var(--pt-radius-sm);
+  background: var(--pt-text);
+  color: var(--pt-card-bg);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: pre-line;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  pointer-events: none;
+}

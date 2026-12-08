@@ -1038,7 +1038,7 @@ function Applications() {
                 {
                   id: 'auth', label: 'Authentification', icon: 'bi-shield-lock', marker: tabMarkers.auth,
                   content: (
-                    <>
+                    <div className="aa-sections">
                       <ApplicationAuthFields
                         value={authForm}
                         onChange={setAuthForm}
@@ -1047,7 +1047,6 @@ function Applications() {
                         existing={editingApp?.auth}
                         baseUrl={form.url}
                       />
-                      <hr className="my-3" />
                       <CsrfFields
                         value={csrfForm}
                         onChange={setCsrfForm}
@@ -1056,7 +1055,7 @@ function Applications() {
                         authType={authForm.type}
                         baseUrl={form.url}
                       />
-                    </>
+                    </div>
                   ),
                 },
                 {

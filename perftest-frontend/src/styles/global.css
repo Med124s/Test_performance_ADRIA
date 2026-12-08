@@ -897,6 +897,7 @@ body {
 .pt-required { color: var(--pt-danger); font-weight: 700; margin-left: 0.15em; }
 .pt-required-legend { font-size: 12px; color: var(--pt-text-muted); }
 .pt-required-legend .pt-required { margin: 0 0.25em 0 0; }
+.pt-optional { font-size: 12px; font-weight: 400; color: var(--pt-text-muted); margin-left: 0.4em; }
 
 .pt-form-label {
   font-size: 12.5px;

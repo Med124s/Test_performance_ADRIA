@@ -7,6 +7,7 @@ const api = vi.hoisted(() => ({ testMonitoring: vi.fn() }))
 vi.mock('../../services/api/applicationsBackend', () => ({ applicationsBackendApi: api }))
 
 import MonitoringFields from './MonitoringFields'
+import { allInfoTipTexts } from '../infoTipTestUtils'
 import LiveResources from './LiveResources'
 import {
   EMPTY_MONITORING_FORM, MonitoringForm, monitoringFormFromResponse, monitoringFormToRequest, sparklinePaths, suggestedMonitoringUrl,
@@ -49,7 +50,7 @@ describe('section Monitoring du formulaire', () => {
     expect(screen.queryByLabelText('URL du monitoring *')).toBeNull()
     fireEvent.click(screen.getByRole('radio', { name: 'Prometheus' }))
     expect((screen.getByLabelText('URL du monitoring *') as HTMLInputElement).value).toBe('http://localhost:8888/metrics')
-    expect(screen.getByRole('img', { name: /ni la machine entière, ni LoadPilot/ })).toBeTruthy()
+    expect(allInfoTipTexts().some((text) => /ni la machine entière, ni LoadPilot/.test(text))).toBe(true)
 
     api.testMonitoring.mockResolvedValueOnce({ success: true, message: 'Monitoring opérationnel : CPU 12.5 % d’un cœur, RAM 64.2 Mo.', cpuPercent: 12.5, memoryMb: 64.2, memoryMetric: 'process_resident_memory_bytes' })
     fireEvent.click(screen.getByRole('button', { name: /Tester le monitoring/ }))
