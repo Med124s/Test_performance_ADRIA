@@ -29,7 +29,8 @@ import {
   CSRF_METHODS_LABELS, CSRF_SCOPE_LABELS, CsrfForm, EMPTY_CSRF_FORM, csrfFormFromResponse, csrfFormToRequest, csrfLocationLabel, validateCsrfForm,
 } from '../components/application-csrf/csrfModel'
 import FormTabs from '../components/FormTabs'
-import RequiredMark, { RequiredLegend } from '../components/RequiredMark'
+import InfoTip from '../components/InfoTip'
+import RequiredMark, { Optional, RequiredLegend } from '../components/RequiredMark'
 import {
   EMPTY_NETWORK_FORM, NetworkForm, PROXY_MODE_LABELS, networkFormFromResponse, networkFormToRequest, validateNetworkForm,
 } from '../components/application-network/networkModel'
@@ -848,7 +849,8 @@ function Applications() {
             aria-modal="true"
             aria-busy={flow.running}
             aria-labelledby="app-modal-title"
-            style={{ background: 'var(--pt-card-bg)', borderRadius: 'var(--pt-radius)', padding: '2rem', width: '620px', maxWidth: '95vw', maxHeight: '90vh', overflowY: 'auto', border: '1px solid var(--pt-border)', boxShadow: '0 25px 50px rgba(0,0,0,0.25)' }}
+            className="app-form"
+            style={{ background: 'var(--pt-card-bg)', borderRadius: 'var(--pt-radius)', padding: '2rem', width: '680px', maxWidth: '95vw', maxHeight: '90vh', overflowY: 'auto', border: '1px solid var(--pt-border)', boxShadow: '0 25px 50px rgba(0,0,0,0.25)' }}
           >
             <div className="d-flex justify-content-between align-items-center mb-4">
               <div>
@@ -981,58 +983,54 @@ function Applications() {
             <fieldset disabled={!canWrite || flow.running} style={{ border: 'none', padding: 0, margin: 0 }}>
               <FormTabs label="Sections de l’application" active={activeTab} onChange={(id) => setActiveTab(id as AppTab)} tabs={[
                 {
-                  id: 'general', label: 'Général', icon: 'bi-app', marker: tabMarkers.general,
+                  id: 'general', label: 'Général', icon: 'bi-globe2', marker: tabMarkers.general,
                   content: (
-                    <div className="row g-3">
-                      <div className="col-12">
-                        <label htmlFor="app-name" style={{ fontSize: '13px', fontWeight: 600, color: 'var(--pt-text)', marginBottom: '6px', display: 'block' }}>Nom de l'application<RequiredMark /></label>
-                        <input
-                          id="app-name"
-                          aria-required
-                          className="pt-form-control"
-                          style={{ width: '100%', borderColor: touched.name && nameError ? 'var(--pt-danger)' : undefined }}
-                          placeholder="ex: Mon Application Web"
-                          value={form.name}
-                          onChange={e => setForm(p => ({...p, name: e.target.value}))}
-                          onBlur={() => setTouched(t => ({ ...t, name: true }))}
-                        />
-                        {touched.name && nameError && (
-                          <div style={{ color: 'var(--pt-danger)', fontSize: '12px', marginTop: '4px' }}>{nameError}</div>
-                        )}
+                    <section className="aa-section" aria-labelledby="app-general-title">
+                      <div className="aa-section-head">
+                        <h6 className="aa-section-title" id="app-general-title">
+                          <i className="bi bi-globe2" aria-hidden="true"></i>Application
+                          <InfoTip text="Nom affiché dans LoadPilot. L’URL est la base des requêtes des scénarios : leurs chemins (ex : /api/comptes) lui sont ajoutés." />
+                        </h6>
                       </div>
-                      <div className="col-12">
-                        <label htmlFor="app-url" style={{ fontSize: '13px', fontWeight: 600, color: 'var(--pt-text)', marginBottom: '6px', display: 'block' }}>URL<RequiredMark /></label>
-                        <input
-                          id="app-url"
-                          aria-required
-                          className="pt-form-control"
-                          style={{ width: '100%', borderColor: touched.url && urlError ? 'var(--pt-danger)' : undefined }}
-                          placeholder="ex: https://app.monsite.com"
-                          value={form.url}
-                          onChange={e => setForm(p => ({...p, url: e.target.value}))}
-                          onBlur={() => setTouched(t => ({ ...t, url: true }))}
-                        />
-                        {touched.url && urlError && (
-                          <div style={{ color: 'var(--pt-danger)', fontSize: '12px', marginTop: '4px' }}>{urlError}</div>
-                        )}
+                      <div className="aa-section-body aa-root">
+                        <div className="aa-fields">
+                          <label className="aa-label" htmlFor="app-name">Nom de l'application<RequiredMark /></label>
+                          <input
+                            id="app-name"
+                            aria-required
+                            className={`pt-form-control ${touched.name && nameError ? 'is-invalid' : ''}`}
+                            placeholder="ex: Mon Application Web"
+                            value={form.name}
+                            onChange={e => setForm(p => ({...p, name: e.target.value}))}
+                            onBlur={() => setTouched(t => ({ ...t, name: true }))}
+                          />
+                          {touched.name && nameError && <div className="aa-error">{nameError}</div>}
+
+                          <label className="aa-label" htmlFor="app-url">URL<RequiredMark /></label>
+                          <input
+                            id="app-url"
+                            aria-required
+                            className={`pt-form-control aa-mono ${touched.url && urlError ? 'is-invalid' : ''}`}
+                            placeholder="ex: https://app.monsite.com"
+                            spellCheck={false}
+                            value={form.url}
+                            onChange={e => setForm(p => ({...p, url: e.target.value}))}
+                            onBlur={() => setTouched(t => ({ ...t, url: true }))}
+                          />
+                          {touched.url && urlError && <div className="aa-error">{urlError}</div>}
+
+                          <label className="aa-label" htmlFor="app-description">Description<Optional /></label>
+                          <input
+                            id="app-description"
+                            className={`pt-form-control ${descriptionError ? 'is-invalid' : ''}`}
+                            placeholder="ex: Application de test"
+                            value={form.description}
+                            onChange={e => setForm(p => ({...p, description: e.target.value}))}
+                          />
+                          {descriptionError && <div className="aa-error">{descriptionError}</div>}
+                        </div>
                       </div>
-                      <div className="col-12">
-                        <label htmlFor="app-description" style={{ fontSize: '13px', fontWeight: 600, color: 'var(--pt-text)', marginBottom: '6px', display: 'block' }}>
-                          Description <span style={{ color: 'var(--pt-text-muted)', fontWeight: 400 }}>optionnel</span>
-                        </label>
-                        <input
-                          id="app-description"
-                          className="pt-form-control"
-                          style={{ width: '100%' }}
-                          placeholder="ex: Application de test"
-                          value={form.description}
-                          onChange={e => setForm(p => ({...p, description: e.target.value}))}
-                        />
-                        {descriptionError && (
-                          <div style={{ color: 'var(--pt-danger)', fontSize: '12px', marginTop: '4px' }}>{descriptionError}</div>
-                        )}
-                      </div>
-                    </div>
+                    </section>
                   ),
                 },
                 {

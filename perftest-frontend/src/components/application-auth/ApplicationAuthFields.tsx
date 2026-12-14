@@ -648,12 +648,16 @@ function ApplicationAuthFields({ value, onChange, errors, showErrors, existing, 
               <input id="aa-session-verification" className={`pt-form-control aa-mono ${err('verificationPath') ? 'is-invalid' : ''}`}
                 value={value.verificationPath} onChange={(e) => set({ verificationPath: e.target.value })} placeholder="ex : /api/account/balance" spellCheck={false} />
             </div>
-            {err('verificationPath') && <div className="aa-error">{err('verificationPath')}</div>}
+            {err('verificationPath') ? (
+              <div className="aa-error">{err('verificationPath')}</div>
+            ) : baseUrl?.trim() && value.verificationPath.trim() ? (
+              <div className="aa-help">Appel réel : <code>GET {resolveLoginUrl(baseUrl.trim(), value.verificationPath.trim())}</code></div>
+            ) : null}
 
             <div className="form-check mt-2">
               <input className="form-check-input" type="checkbox" id="aa-session-relogin" checked={value.reloginEachIteration}
                 onChange={(e) => set({ reloginEachIteration: e.target.checked })} />
-              <label className="form-check-label" htmlFor="aa-session-relogin" style={{ fontSize: '13px' }}>
+              <label className="form-check-label" htmlFor="aa-session-relogin">
                 Se reconnecter à chaque itération
               </label>
               <InfoTip text="Par défaut, chaque utilisateur virtuel garde sa session d’une itération à l’autre et ne se reconnecte qu’après une expiration." />
@@ -731,7 +735,11 @@ function ApplicationAuthFields({ value, onChange, errors, showErrors, existing, 
                   <input id="aa-oauth-verification" className={`pt-form-control aa-mono ${err('verificationPath') ? 'is-invalid' : ''}`}
                     value={value.verificationPath} onChange={(e) => set({ verificationPath: e.target.value })} placeholder="ex : /api/auth/verify" spellCheck={false} />
                 </div>
-                {err('verificationPath') && <div className="aa-error">{err('verificationPath')}</div>}
+                {err('verificationPath') ? (
+                  <div className="aa-error">{err('verificationPath')}</div>
+                ) : baseUrl?.trim() && value.verificationPath.trim() ? (
+                  <div className="aa-help">Appel réel : <code>GET {resolveLoginUrl(baseUrl.trim(), value.verificationPath.trim())}</code></div>
+                ) : null}
               </div>
             </div>
           </div>

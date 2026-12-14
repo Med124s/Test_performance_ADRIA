@@ -72,14 +72,15 @@ describe('Réseau d’une application : formulaire', () => {
     const password = screen.getByLabelText(/Mot de passe/) as HTMLInputElement
     expect(password.type).toBe('password')
     expect(password.value).toBe('')
-    expect(password.placeholder).toMatch(/enregistré — laisser vide pour conserver/)
+    expect(password.placeholder).toBe('Laisser vide pour conserver')
+    expect(screen.getByText('Enregistré')).toBeInTheDocument()
   })
 
   it('autorité de certification : saisie, résumé des certificats enregistrés, retrait', () => {
     const pem = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----'
     const onChange = vi.fn()
     const { rerender } = render(<NetworkFields value={EMPTY_NETWORK_FORM} onChange={onChange} errors={{}} showErrors={false} />)
-    fireEvent.change(screen.getByLabelText(/Autorité de certification TLS/), { target: { value: pem } })
+    fireEvent.change(screen.getByLabelText(/^Autorité de certification/), { target: { value: pem } })
     expect(onChange).toHaveBeenLastCalledWith({ ...EMPTY_NETWORK_FORM, tlsCaCertificate: pem })
     expect(screen.queryByTestId('saved-cas')).toBeNull()
 

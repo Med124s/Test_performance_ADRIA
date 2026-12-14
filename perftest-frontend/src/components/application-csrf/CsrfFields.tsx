@@ -154,7 +154,7 @@ export default function CsrfFields({ value, onChange, errors, showErrors, authTy
                 <div className="form-check mt-2">
                   <input className="form-check-input" type="checkbox" id="csrf-login" checked={value.login}
                     onChange={(e) => set({ login: e.target.checked })} />
-                  <label className="form-check-label" htmlFor="csrf-login" style={{ fontSize: '13px' }}>
+                  <label className="form-check-label" htmlFor="csrf-login">
                     Envoyer aussi le jeton à la connexion
                   </label>
                   <InfoTip text="Pour un formulaire de connexion protégé (Spring Security par défaut) : avant chaque connexion, l’utilisateur virtuel récupère un jeton avec ses cookies et l’envoie avec la connexion. L’endpoint du jeton doit répondre sans être connecté." />

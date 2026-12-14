@@ -47,9 +47,9 @@ function Harness() {
 describe('section Monitoring du formulaire', () => {
   it('Prometheus propose /metrics, « Tester le monitoring » affiche le CPU et la RAM lus, puis une erreur claire', async () => {
     render(<Harness />)
-    expect(screen.queryByLabelText('URL du monitoring *')).toBeNull()
+    expect(screen.queryByLabelText(/^URL du monitoring/)).toBeNull()
     fireEvent.click(screen.getByRole('radio', { name: 'Prometheus' }))
-    expect((screen.getByLabelText('URL du monitoring *') as HTMLInputElement).value).toBe('http://localhost:8888/metrics')
+    expect((screen.getByLabelText(/^URL du monitoring/) as HTMLInputElement).value).toBe('http://localhost:8888/metrics')
     expect(allInfoTipTexts().some((text) => /ni la machine entière, ni LoadPilot/.test(text))).toBe(true)
 
     api.testMonitoring.mockResolvedValueOnce({ success: true, message: 'Monitoring opérationnel : CPU 12.5 % d’un cœur, RAM 64.2 Mo.', cpuPercent: 12.5, memoryMb: 64.2, memoryMetric: 'process_resident_memory_bytes' })
