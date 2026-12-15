@@ -175,7 +175,6 @@ describe('Page « Modifier le scénario »', () => {
     expect(button(/^.*Enregistrer$/).disabled).toBe(true)
     expect(button(/^.*Lancer$/)).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: /Réglage avancé : vitesse de montée/ }))
     fireEvent.change(screen.getByLabelText(/Vitesse de montée/), { target: { value: '40' } })
     expect(within(screen.getByRole('button', { name: /Charge & résumé/ })).getByText('Modifié')).toBeTruthy()
     expect(button(/^.*Enregistrer$/).disabled).toBe(false)

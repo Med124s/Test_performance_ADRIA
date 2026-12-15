@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import LoadSummaryPanel from './LoadSummaryPanel'
+import { allInfoTipTexts } from '../../components/infoTipTestUtils'
 import { EMPTY_INFO } from './draftModel'
 import { INITIAL_TEST_RUN } from './TestRunPanel'
 import {
@@ -82,7 +83,7 @@ describe('Charge — mêmes règles que le moteur', () => {
     expect(onMode).toHaveBeenCalledWith('NONE')
     // Long texte remplacé par une infobulle d'une phrase.
     expect(screen.queryByText(/20 par type d’erreur et 100 par étape/)).toBeNull()
-    expect(screen.getByRole('img', { name: 'Requêtes conservées pour le détail de l’exécution, secrets masqués.' })).toBeTruthy()
+    expect(allInfoTipTexts()).toContain('Requêtes conservées pour le détail de l’exécution, secrets masqués.')
   })
 })
 
@@ -181,7 +182,7 @@ describe('Seuils de réussite du scénario', () => {
     expect(onThresholds).toHaveBeenLastCalledWith({ maxP95Ms: '500' })
     expect(screen.getByText('Le P95 maximal doit être au moins 1.')).toBeTruthy()
     expect(screen.queryByText(/« Échouée » \(rouge\) est réservé/)).toBeNull()
-    expect(screen.getByRole('img', { name: '« Échouée » est réservé à un test qui n’a pas pu se dérouler.' })).toBeTruthy()
+    expect(allInfoTipTexts()).toContain('« Échouée » est réservé à un test qui n’a pas pu se dérouler.')
   })
 })
 describe('Frein automatique sur taux d’erreurs', () => {

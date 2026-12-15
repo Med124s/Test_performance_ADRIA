@@ -1,11 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import LoadSummaryPanel from './LoadSummaryPanel'
+import { allInfoTipTexts } from '../../components/infoTipTestUtils'
 import { EMPTY_INFO, fullRequest, stateFromBackend } from './draftModel'
 import { INITIAL_TEST_RUN } from './TestRunPanel'
 import {
   DEFAULT_LOAD, LoadConfig, ScenarioInfo, TEST_RUN_LOAD, isStress, loadPartForRequest, loadSettingsToRequest, loadStepErrors, loadToRequest,
-  newStep, stressPrecisionRps, stressSecondsToReach,
+  newStep,
 } from './wizardModel'
 import { BackendScenarioResponse } from '../../types/backendContracts'
 
@@ -72,10 +73,20 @@ describe('Mode stress — aucun réglage de charge saisi', () => {
     expect(screen.queryByLabelText(/Utilisateurs virtuels/)).toBeNull()
     expect(screen.queryByLabelText(/Taux d’erreurs maximal/)).toBeNull()
     expect(screen.queryByText('Frein automatique')).toBeNull()
-    expect(screen.queryAllByRole('textbox')).toHaveLength(0)
+    // Seul champ : la vitesse de montée, visible d'emblée.
+    expect(screen.queryAllByRole('textbox')).toEqual([screen.getByLabelText(/Vitesse de montée/)])
     const explanation = screen.getByTestId('stress-mode')
-    expect(explanation.textContent).toContain('jusqu’à 500 req/s, 200 utilisateurs virtuels ou 1 h de test')
-    expect(explanation.textContent).toContain('ne se planifie pas')
+    // Visible : principe et déroulement ; le détail dans les info-bulles.
+    expect(explanation.textContent).toContain('aucun réglage obligatoire')
+    for (const phase of ['Échauffement', 'Référence', 'Montée', 'Rupture']) expect(explanation.textContent).toContain(phase)
+    const tips = allInfoTipTexts().join('\n')
+    expect(tips).toContain('jusqu’à 500 req/s, 200 utilisateurs virtuels ou 1 h de test')
+    // Signes de rupture, résultats possibles et conditions retirés, ni affichés ni en info-bulle.
+    for (const removed of ['Signes de rupture', '% de refus', 'Résultat possible', 'Seuils dépassés', 'Annulée', 'Conditions', 'ne se planifie pas']) {
+      expect(explanation.textContent).not.toContain(removed)
+      expect(tips).not.toContain(removed)
+    }
+    expect(tips).not.toContain('429, 502/503/504')
     // Le détail des requêtes reste réglable.
     expect(screen.getByLabelText(/Détail des requêtes/)).toBeTruthy()
     expect(screen.getByTestId('stress-summary').textContent).toContain('Auto')
@@ -100,28 +111,30 @@ describe('Mode stress — vitesse de montée, seul réglage optionnel', () => {
     expect(stateFromBackend(base, []).info.stressRampStep).toBe('')
   })
 
-  it('précision et durée pour atteindre le débit maximal', () => {
-    expect(stressPrecisionRps(1)).toBe(5)
-    expect(stressPrecisionRps(20)).toBe(100)
-    // 40 s d'échauffement et de référence, puis (500 − 2) / 20 = 25 s de montée.
-    expect(stressSecondsToReach(500, 20)).toBe(65)
-    expect(stressSecondsToReach(500, 1)).toBe(538)
-  })
-
-  it('écran : réglage avancé replié, puis champ, effet de la vitesse et résumé', () => {
+  it('écran : vitesse visible d’emblée, saisie ou − / + bornés, sans ligne d’effet, et résumé', () => {
     const onStressRampChange = vi.fn()
     const { unmount } = panel(STRESS, vi.fn(), onStressRampChange)
-    expect(screen.queryByLabelText(/Vitesse de montée/)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /Réglage avancé : vitesse de montée/ }))
     fireEvent.change(screen.getByLabelText(/Vitesse de montée/), { target: { value: '20' } })
-    expect(onStressRampChange).toHaveBeenCalledWith('20')
+    expect(onStressRampChange).toHaveBeenLastCalledWith('20')
+    // Vitesse par défaut (1) : − bloqué au minimum, + donne 2.
+    expect(screen.getByRole('button', { name: 'Diminuer la vitesse de montée' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Augmenter la vitesse de montée' }))
+    expect(onStressRampChange).toHaveBeenLastCalledWith('2')
     unmount()
 
-    panel({ ...STRESS, stressRampStep: '20' })
-    expect(screen.getByLabelText(/Vitesse de montée/)).toBeTruthy()
-    expect(screen.getByTestId('stress-ramp-effect').textContent?.replace(/[  ]/g, ' ')).toContain('± 100 req/s près')
-    expect(screen.getByTestId('stress-mode').textContent).toContain('+20 req/s chaque seconde')
+    const { unmount: unmountFast } = panel({ ...STRESS, stressRampStep: '20' }, vi.fn(), onStressRampChange)
+    // Ni durée pour atteindre le maximum ni précision, affichées ou en info-bulle.
+    const texts = [screen.getByTestId('stress-mode').textContent ?? '', ...allInfoTipTexts()]
+    for (const text of texts) expect(text).not.toMatch(/atteints en|Précision/)
+    expect(screen.getByTestId('stress-mode').textContent).toContain('+20 req/s par seconde')
+    expect(allInfoTipTexts().join('\n')).toContain('+20 req/s chaque seconde')
     expect(screen.getByTestId('stress-summary').textContent).toContain('+20 req/s')
+    fireEvent.click(screen.getByRole('button', { name: 'Diminuer la vitesse de montée' }))
+    expect(onStressRampChange).toHaveBeenLastCalledWith('19')
+    unmountFast()
+
+    panel({ ...STRESS, stressRampStep: '50' })
+    expect(screen.getByRole('button', { name: 'Augmenter la vitesse de montée' })).toBeDisabled()
   })
 
   it('écran : vitesse hors bornes signalée', () => {

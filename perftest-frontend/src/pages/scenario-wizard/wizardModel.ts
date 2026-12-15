@@ -696,13 +696,6 @@ export function stressRampOf(info: StressRampField): number {
   return raw && !validateStressRamp(info).stressRampStep ? Number(raw) : STRESS_RAMP.defaultRampRpsPerSecond
 }
 
-/** Précision du début de la rupture (± req/s) : la montée pendant une fenêtre. */
-export const stressPrecisionRps = (rampRpsPerSecond: number) => STRESS_RAMP.windowSeconds * rampRpsPerSecond
-
-/** Durée pour atteindre "maxRps" : échauffement, mesure de référence, puis montée. */
-export const stressSecondsToReach = (maxRps: number, rampRpsPerSecond: number) =>
-  STRESS_RAMP.warmupSeconds + STRESS_RAMP.baselineSeconds + Math.max(0, Math.ceil((maxRps - STRESS_RAMP.baselineRps) / rampRpsPerSecond))
-
 /** Pour le serveur : toujours envoyée (vide = vitesse par défaut), le serveur gardant sinon l'ancienne valeur. */
 export function stressRampToRequest(info: StressRampField): { stressRampStep: number } {
   return { stressRampStep: stressRampOf(info) }

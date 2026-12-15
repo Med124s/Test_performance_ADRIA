@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { BackendApplicationResponse, BackendLoadMode, BackendRequestDetailMode } from '../../types/backendContracts'
 import { TestRunState } from './TestRunPanel'
 import { useThresholds } from '../../utils/thresholds'
+import InfoTip from '../../components/InfoTip'
 import {
   DraftStep,
   ERROR_BRAKE_DEFAULT_RATE,
@@ -22,9 +23,7 @@ import {
   measuredRequestMs,
   presetBlockedReason,
   STRESS_RAMP,
-  stressPrecisionRps,
   stressRampOf,
-  stressSecondsToReach,
 } from './wizardModel'
 
 interface LoadSummaryPanelProps {
@@ -53,15 +52,6 @@ interface LoadSummaryPanelProps {
   onLoadModeChange?: (mode: BackendLoadMode) => void
   /** Mode stress : vitesse de montée (enregistrée avec les informations du scénario). */
   onStressRampChange?: (stressRampStep: string) => void
-}
-
-/** Icône ⓘ avec une explication courte, au survol et au clavier. */
-function InfoTip({ text }: { text: string }) {
-  return (
-    <span className="sw-infotip" tabIndex={0} role="img" aria-label={text} title={text}>
-      <i className="bi bi-info-circle" aria-hidden="true"></i>
-    </span>
-  )
 }
 
 function LoadSummaryPanel({ info, application, steps, load, errors, showErrors, testRun, testStale, testPassed, csvRows, onChange, onGoTo, onRequestDetailModeChange, onThresholdsChange, limits, onLoadModeChange, onStressRampChange }: LoadSummaryPanelProps) {
@@ -106,8 +96,6 @@ function LoadSummaryPanel({ info, application, steps, load, errors, showErrors, 
   const throttleOn = info.throttleOn429 !== false
   const stress = info.loadMode === 'STRESS'
   const rampStep = stressRampOf(info)
-  // Réglage avancé replié, sauf si une vitesse a déjà été saisie.
-  const [rampOpen, setRampOpen] = useState(() => !!info.stressRampStep?.trim())
   const stressLimitsLabel = limits
     ? `${formatInt(limits.maxTargetRps)} req/s, ${formatInt(limits.maxVirtualUsers)} utilisateurs virtuels ou ${formatApproxSeconds(limits.maxDurationSeconds)} de test`
     : 'aux limites de charge du serveur'
@@ -150,66 +138,82 @@ function LoadSummaryPanel({ info, application, steps, load, errors, showErrors, 
         )}
 
         {stress ? (
-          <div className="pt-card" data-testid="stress-mode">
-            <div className="sw-section-label">Recherche automatique du point de rupture</div>
-            <p className="mb-2">Aucun réglage de charge à saisir : LoadPilot fait monter la charge lui-même.</p>
-            <ul className="sw-stress-list">
-              <li>
-                <strong>Montée</strong> : {STRESS_RAMP.warmupSeconds} s d’échauffement puis {STRESS_RAMP.baselineSeconds} s de mesure de référence
-                à {STRESS_RAMP.baselineRps} req/s, puis +{rampStep} req/s chaque seconde, jusqu’à {stressLimitsLabel}.
-                Les utilisateurs virtuels sont ajoutés au besoin.
-              </li>
-              <li>
-                <strong>Rupture</strong> : signe vérifié sur {STRESS_RAMP.confirmationWindows} fenêtres de {STRESS_RAMP.windowSeconds} s consécutives,
-                par rapport à la mesure de référence :
-                P95 plus de {STRESS_RAMP.responseTimeFactor} fois plus lent (et +{STRESS_RAMP.responseTimeMarginMs} ms au moins),
-                au moins {STRESS_RAMP.refusalPercent} % de refus (délais dépassés, connexions refusées, 429, 502/503/504),
-                ou débit obtenu sous {STRESS_RAMP.throughputPercent} % du débit envoyé.
-              </li>
-              <li>
-                <strong>Résultat</strong> : « Seuils dépassés » avec le niveau de charge de la rupture ; « Réussie » si aucune rupture
-                avant les limites du serveur ; « Échouée » si l’application ne tient pas la mesure de référence ;
-                « Annulée » (non concluant) si LoadPilot sature avant l’application.
-              </li>
-              <li>
-                <strong>Conditions</strong> : le test tourne seul sur le serveur, ne se met pas en pause et ne se planifie pas.
-                Les pauses des étapes sont conservées ; les seuils de réussite et le frein automatique ne s’appliquent pas.
-              </li>
-            </ul>
-            {onStressRampChange && (
-              <div className="mb-2">
-                <button type="button" className="btn btn-link p-0 sw-advanced-toggle" aria-expanded={rampOpen} aria-controls="stress-ramp-settings"
-                  onClick={() => setRampOpen((o) => !o)}>
-                  <i className={`bi ${rampOpen ? 'bi-chevron-down' : 'bi-chevron-right'} me-1`} aria-hidden="true"></i>
-                  Réglage avancé : vitesse de montée
-                </button>
-                {rampOpen && (
-                  <div className="row g-3 mt-0" id="stress-ramp-settings">
-                    <div className="col-12 col-sm-6">
-                      <label className="pt-form-label" htmlFor="load-stress-ramp">
-                        Vitesse de montée (req/s par seconde) <span className="sw-optional">optionnel</span>
-                      </label>
+          <section className="pt-card sw-stress" data-testid="stress-mode" aria-labelledby="stress-title">
+            <div className="sw-stress-head">
+              <span className="sw-stress-head-icon" aria-hidden="true"><i className="bi bi-graph-up-arrow"></i></span>
+              <div>
+                <h6 className="sw-stress-title" id="stress-title">
+                  Recherche automatique du point de rupture
+                  <InfoTip text={`Aucun réglage de charge à saisir : LoadPilot fait monter le débit envoyé à l’application, et ajoute les utilisateurs virtuels au besoin, jusqu’à la rupture ou jusqu’à ${stressLimitsLabel}.`} />
+                </h6>
+                <p className="sw-stress-lead">LoadPilot fait monter la charge jusqu’à la rupture de l’application : aucun réglage obligatoire.</p>
+              </div>
+            </div>
+
+            <div className="sw-stress-body">
+              <div>
+                <div className="sw-section-label">Déroulement</div>
+                <ol className="sw-stress-phases">
+                  {[
+                    {
+                      name: 'Échauffement', icon: 'bi-thermometer-half', tone: 'neutral', value: <>{STRESS_RAMP.warmupSeconds} s</>,
+                      tip: `${STRESS_RAMP.warmupSeconds} s de mise en route à ${STRESS_RAMP.baselineRps} req/s, non comptées dans la mesure de référence.`,
+                    },
+                    {
+                      name: 'Référence', icon: 'bi-rulers', tone: 'info', value: <>{STRESS_RAMP.baselineSeconds} s à {STRESS_RAMP.baselineRps} req/s</>,
+                      tip: `Mesure du fonctionnement normal : ${STRESS_RAMP.baselineSeconds} s à ${STRESS_RAMP.baselineRps} req/s. Les signes de rupture sont comparés à cette mesure ; si l’application ne la tient pas, le test est « Échoué ».`,
+                    },
+                    {
+                      name: 'Montée', icon: 'bi-graph-up-arrow', tone: 'primary',
+                      value: <>+{rampStep} req/s par seconde{limits && <><br />jusqu’à {formatInt(limits.maxTargetRps)} req/s</>}</>,
+                      tip: `${STRESS_RAMP.warmupSeconds} s d’échauffement puis ${STRESS_RAMP.baselineSeconds} s de mesure de référence à ${STRESS_RAMP.baselineRps} req/s, `
+                        + `puis +${rampStep} req/s chaque seconde, jusqu’à ${stressLimitsLabel}. Les utilisateurs virtuels sont ajoutés au besoin.`,
+                    },
+                    {
+                      name: 'Rupture', icon: 'bi-lightning-charge', tone: 'danger',
+                      value: <>confirmée sur<br />{STRESS_RAMP.confirmationWindows} × {STRESS_RAMP.windowSeconds} s</>,
+                      tip: `Signe vérifié sur ${STRESS_RAMP.confirmationWindows} fenêtres de ${STRESS_RAMP.windowSeconds} s consécutives, par rapport à la mesure de référence. `
+                        + 'Le niveau de charge retenu est celui du début de la rupture.',
+                    },
+                  ].map((phase) => (
+                    <li key={phase.name} className={`sw-stress-phase tone-${phase.tone}`}>
+                      <span className="sw-stress-dot" aria-hidden="true"><i className={`bi ${phase.icon}`}></i></span>
+                      <span className="sw-stress-phase-name">{phase.name}<InfoTip text={phase.tip} /></span>
+                      <span className="sw-stress-phase-value">{phase.value}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+
+              {onStressRampChange && (
+                <div className="sw-stress-setting">
+                  <label className="pt-form-label" htmlFor="load-stress-ramp">
+                    Vitesse de montée <span className="sw-optional">optionnel</span>
+                    <InfoTip text={`Plus rapide pour une application robuste, mais moins précis : gardez ${STRESS_RAMP.defaultRampRpsPerSecond} pour une application fragile.`} />
+                  </label>
+                  <div className="sw-stress-ramp">
+                    <div className="sw-ramp-stepper">
+                      <button type="button" aria-label="Diminuer la vitesse de montée" disabled={rampStep <= STRESS_RAMP.minRampRpsPerSecond}
+                        onClick={() => onStressRampChange(String(Math.max(STRESS_RAMP.minRampRpsPerSecond, rampStep - 1)))}>
+                        <i className="bi bi-dash" aria-hidden="true"></i>
+                      </button>
                       <input id="load-stress-ramp" className={`pt-form-control ${errors.stressRampStep ? 'is-invalid' : ''}`} inputMode="numeric"
                         placeholder={String(STRESS_RAMP.defaultRampRpsPerSecond)} value={info.stressRampStep ?? ''}
                         onChange={(e) => onStressRampChange(e.target.value)} />
-                      {errors.stressRampStep
-                        ? <div className="sw-field-error">{errors.stressRampStep}</div>
-                        : <div className="sw-field-hint">De {STRESS_RAMP.minRampRpsPerSecond} à {STRESS_RAMP.maxRampRpsPerSecond}, par défaut {STRESS_RAMP.defaultRampRpsPerSecond}.</div>}
+                      <button type="button" aria-label="Augmenter la vitesse de montée" disabled={rampStep >= STRESS_RAMP.maxRampRpsPerSecond}
+                        onClick={() => onStressRampChange(String(Math.min(STRESS_RAMP.maxRampRpsPerSecond, rampStep + 1)))}>
+                        <i className="bi bi-plus" aria-hidden="true"></i>
+                      </button>
                     </div>
-                    <div className="col-12">
-                      <div className="sw-field-hint" data-testid="stress-ramp-effect">
-                        À +{rampStep} req/s par seconde
-                        {limits ? <>, {formatInt(limits.maxTargetRps)} req/s sont atteints en ≈ {formatApproxSeconds(stressSecondsToReach(limits.maxTargetRps, rampStep))}</> : null}
-                        {' '}; le point de rupture est situé à ± {formatInt(stressPrecisionRps(rampStep))} req/s près.
-                        Plus rapide pour une application robuste, moins précis : gardez {STRESS_RAMP.defaultRampRpsPerSecond} pour une application fragile.
-                      </div>
-                    </div>
+                    <span className="sw-stress-unit">req/s par seconde ({STRESS_RAMP.minRampRpsPerSecond} à {STRESS_RAMP.maxRampRpsPerSecond})</span>
                   </div>
-                )}
-              </div>
-            )}
-            {requestDetailField && <div className="row g-3 mt-1">{requestDetailField}</div>}
-          </div>
+                  {errors.stressRampStep && <div className="sw-field-error">{errors.stressRampStep}</div>}
+                </div>
+              )}
+
+              {requestDetailField && <div className="row g-3">{requestDetailField}</div>}
+            </div>
+          </section>
         ) : (
         <>
         <div>

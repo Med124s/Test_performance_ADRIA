@@ -649,7 +649,56 @@
 .sw-preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0.6rem; }
 /* Mode de charge : deux choix côte à côte, empilés sur petit écran. */
 .sw-mode-grid { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-.sw-stress-list { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.45rem; }
+/* ------------------------------------------------------------ Mode stress : recherche du point de rupture */
+.pt-card.sw-stress { padding: 0; }
+.sw-stress-head { display: flex; gap: 0.8rem; align-items: center; padding: 1rem 1.2rem; border-bottom: 1px solid var(--pt-border); }
+.sw-stress-head-icon {
+  flex: 0 0 auto; width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; font-size: 18px;
+  color: var(--pt-primary); background: color-mix(in srgb, var(--pt-primary) 12%, transparent);
+}
+.sw-stress-title { font-size: 15px; font-weight: 700; margin: 0; display: flex; align-items: center; color: var(--pt-text); }
+.sw-stress-lead { margin: 0.1rem 0 0; font-size: 13px; color: var(--pt-text-muted); }
+.sw-stress-body { padding: 1.1rem 1.2rem 1.2rem; display: flex; flex-direction: column; gap: 1.1rem; }
+.sw-stress-body .sw-section-label { display: flex; align-items: center; flex-wrap: wrap; }
+
+/* Tons des phases. */
+.sw-stress .tone-neutral { --tone: var(--pt-text-light); }
+.sw-stress .tone-info { --tone: var(--pt-info); }
+.sw-stress .tone-primary { --tone: var(--pt-primary); }
+.sw-stress .tone-danger { --tone: var(--pt-danger); }
+
+/* Déroulement : quatre phases sur une ligne, reliées. */
+.sw-stress-phases { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); position: relative; }
+.sw-stress-phases::before {
+  content: ""; position: absolute; top: 19px; left: 12.5%; right: 12.5%; height: 2px; opacity: 0.55;
+  background: linear-gradient(90deg, var(--pt-text-light), var(--pt-primary) 60%, var(--pt-danger));
+}
+.sw-stress-phase { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; text-align: center; padding: 0 0.3rem; position: relative; }
+.sw-stress-dot {
+  width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-size: 17px;
+  background: var(--pt-card-bg); border: 2px solid var(--tone); color: var(--tone);
+}
+.sw-stress-phase-name { font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; color: var(--pt-text); }
+.sw-stress-phase-value { font-size: 12.5px; color: var(--pt-text-muted); line-height: 1.35; }
+
+/* Vitesse de montée : champ avec − / +. */
+.sw-stress-setting { padding: 0.8rem 0.9rem; border-radius: 10px; background: var(--pt-bg); border: 1px solid var(--pt-border); }
+.sw-stress-setting .pt-form-label { display: flex; align-items: center; gap: 0.15rem; }
+.sw-stress-ramp { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; }
+.sw-ramp-stepper { display: inline-flex; align-items: stretch; border: 1px solid var(--pt-border); border-radius: var(--pt-radius-sm); background: var(--pt-card-bg); overflow: hidden; }
+.sw-ramp-stepper button { border: 0; background: none; padding: 0 0.65rem; color: var(--pt-text-muted); font-size: 16px; }
+.sw-ramp-stepper button:hover:not(:disabled) { color: var(--pt-primary); background: color-mix(in srgb, var(--pt-primary) 8%, transparent); }
+.sw-ramp-stepper button:disabled { opacity: 0.4; cursor: not-allowed; }
+.sw-ramp-stepper .pt-form-control {
+  width: 64px; text-align: center; border: 0; border-left: 1px solid var(--pt-border); border-right: 1px solid var(--pt-border); border-radius: 0;
+}
+.sw-ramp-stepper .pt-form-control.is-invalid { box-shadow: inset 0 0 0 1px var(--pt-danger); }
+.sw-stress-unit { font-size: 13px; color: var(--pt-text-muted); }
+
+@media (max-width: 700px) {
+  .sw-stress-phases { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 1rem; }
+  .sw-stress-phases::before { display: none; }
+}
 .sw-preset {
   display: flex;
   flex-direction: column;
@@ -946,5 +995,3 @@
 .sw-estimate-basis { font-size: 11.5px; color: var(--pt-text-muted); margin-top: 0.15rem; }
 
 /* Icône ⓘ : explication courte en infobulle. */
-.sw-infotip { display: inline-flex; margin-left: 0.3rem; color: var(--pt-text-muted); cursor: help; font-size: 12.5px; vertical-align: middle; }
-.sw-infotip:hover, .sw-infotip:focus-visible { color: var(--pt-primary); outline: none; }
