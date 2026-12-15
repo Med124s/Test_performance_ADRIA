@@ -26,9 +26,8 @@ describe('Colonne « Actions » des tableaux', () => {
   })
 
   it('aucun tableau n’a d’en-tête de colonne vide au-dessus de boutons', () => {
-    // En-têtes vides restants autorisés : coin des lignes de comparaison et pastille d'état
-    // du suivi en direct (aucun bouton dans ces colonnes).
-    const allowed: Record<string, number> = { './ExecutionCompare.tsx': 1, './ExecutionLive.tsx': 1 }
+    // En-tête vide restant autorisé : coin des lignes de comparaison (aucun bouton dans cette colonne).
+    const allowed: Record<string, number> = { './ExecutionCompare.tsx': 1 }
     for (const [file, code] of Object.entries(sources)) {
       const empty = (code.match(/<th(\s[^>]*)?><\/th>/g) ?? []).length
       expect(empty, file).toBe(allowed[file] ?? 0)

@@ -33,3 +33,13 @@ export function formatSignedPercent(value: number | null | undefined): string {
   const abs = formatNumber(Math.abs(value), 1)
   return value > 0 ? `+${abs} %` : value < 0 ? `−${abs} %` : '0 %'
 }
+
+/** Part en pourcentage, sans afficher 0 % ni 100 % quand ce n’est pas exact : « 99,5 % », « < 0,1 % ». */
+export function formatShare(part: number, total: number): string {
+  if (total <= 0) return '—'
+  if (part <= 0) return '0 %'
+  if (part >= total) return '100 %'
+  const pct = (part / total) * 100
+  if (pct < 0.05) return '< 0,1 %'
+  return formatPercent(Math.min(99.9, Math.round(pct * 10) / 10))
+}

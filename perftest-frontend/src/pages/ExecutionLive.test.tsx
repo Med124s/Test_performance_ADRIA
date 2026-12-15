@@ -79,18 +79,65 @@ describe('progressOf', () => {
 })
 
 describe('Suivi en direct', () => {
-  it('page de suivi : statut, utilisateurs actifs, compteurs, débit, temps moyen et compteur par étape', async () => {
+  it('page de suivi : statut, progression, utilisateurs actifs, compteurs, débit, temps moyen et compteur par étape', async () => {
     api.getStatus.mockResolvedValue(status())
     renderAt('/executions/live/ex-1')
 
-    expect(await screen.findByText('4 / 5')).toBeTruthy()
+    const vus = await screen.findByTestId('gauge-vus')
+    expect(vus.textContent).toContain('Utilisateurs actifs4 / 5')
     expect(screen.getByText('Parcours bancaire')).toBeTruthy()
-    expect(screen.getByText(/12 s \/ 30 s · 40 %/)).toBeTruthy()
-    expect(screen.getByText('8.6')).toBeTruthy()
-    expect(screen.getByText('214 ms')).toBeTruthy()
+    expect(screen.getByTestId('live-status').textContent).toBe('En cours')
+    expect(screen.getByTestId('progress-label').textContent).toBe('12 s / 30 s')
+    expect(screen.getByRole('progressbar', { name: 'Progression' }).getAttribute('aria-valuenow')).toBe('40')
+    expect(screen.getByText('40 %')).toBeTruthy()
+    expect(screen.getByTestId('gauge-response').textContent).toContain('214 ms')
+    expect(screen.getByTestId('gauge-iterations').textContent).toContain('7')
+    // Requêtes : envoyées, succès, échecs avec leur part, débit ; le temps moyen est déjà dans la carte principale.
+    expect(screen.getByTestId('tile-requests').textContent).toContain('42envoyées')
+    expect(screen.getByTestId('tile-failures').textContent).toContain('24,8 %échecs')
+    expect(screen.getByTestId('tile-throughput').textContent).toContain('8,6req/s (5 dernières s)')
+    expect(screen.queryByTestId('tile-response')).toBeNull()
     const rows = screen.getAllByRole('row')
     expect(within(rows[2]).getByText(/Virement/)).toBeTruthy()
-    expect(within(rows[2]).getByTitle('Échecs partiels')).toBeTruthy()
+    expect(within(rows[2]).getByTitle('Échecs partiels').textContent).toBe('90 %')
+    expect(within(rows[1]).getByTitle('Aucun échec').textContent).toBe('100 %')
+  })
+
+  it('LoadPilot saturé : bandeau d’alerte ; rien tant qu’il ne sature pas', async () => {
+    const injector = { cpuPercent: 40, cpuMaxPercent: 52, machineCpuPercent: 45, heapUsedMb: 200, heapMaxMb: 2048, activeVirtualThreads: 4,
+      platformThreads: 30, cpuWarningPercent: 85, overloaded: false, warning: null }
+    api.getStatus.mockResolvedValue(status({ injector }))
+    renderAt('/executions/live/ex-1')
+    await screen.findByTestId('gauge-vus')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(document.body.textContent).not.toMatch(/Injecteur|threads virtuels/)
+
+    api.getStatus.mockResolvedValue(status({ injector: { ...injector, cpuPercent: 93, cpuMaxPercent: 96, overloaded: true,
+      warning: 'Injecteur saturé : le CPU de LoadPilot a atteint 96 % (seuil 85 %).' } }))
+    expect((await screen.findByRole('alert', {}, { timeout: 3000 })).textContent).toBe('Injecteur saturé : le CPU de LoadPilot a atteint 96 % (seuil 85 %).')
+  })
+
+  it('test terminé : statut final, temps moyen en tuile, débit moyen', async () => {
+    api.getStatus.mockResolvedValue(status({ status: 'SUCCESS', live: null, progressPercent: 100, totalRequests: 300, successfulRequests: 300, failedRequests: 0 }))
+    renderAt('/executions/live/ex-1')
+    expect(await screen.findByTestId('tile-response')).toBeTruthy()
+    expect(screen.getByTestId('live-status').textContent).toBe('Terminé — succès')
+    await waitFor(() => expect(screen.getByTestId('tile-response').textContent).toContain('210 ms'))
+    expect(screen.getByTestId('tile-throughput').textContent).toContain('9,8req/s (moyenne)')
+    expect(screen.queryByTestId('gauge-vus')).toBeNull()
+  })
+
+  it('test de stress terminé : sous « Progression », le titre court du résultat, pas la phrase technique', async () => {
+    const message = 'Point de rupture vers 52 req/s offertes et 1 utilisateur(s) virtuel(s), à 40 s du début : P95 de 1 246 ms, 3,5 × la baseline.'
+    api.getStatus.mockResolvedValue(status({
+      status: 'THRESHOLDS_EXCEEDED', live: null, progressPercent: 100, loadMode: 'STRESS', errorMessage: message,
+      stress: { outcome: 'BREAKPOINT', limit: null, message, peakVirtualUsers: 2, peakOfferedRps: 60, criteria: ['RESPONSE_TIME'], onsetSeconds: 40,
+        detectedSeconds: 55, virtualUsers: 1, offeredRps: 52, throughputRps: 50, p95Ms: 1246, baselineP95Ms: 356, refusalPercent: 0, rampRpsPerSecond: 50 },
+    }))
+    renderAt('/executions/live/ex-1')
+    const outcome = await screen.findByTestId('progress-outcome')
+    expect(outcome.textContent?.replace(/[  ]/g, ' ')).toBe('Point de rupture vers 52 req/s (± 250 req/s)')
+    expect(document.body.textContent).not.toContain(message)
   })
 
   it('annulation avec confirmation', async () => {
@@ -184,7 +231,7 @@ describe('Suivi en direct', () => {
     auth.roles = ['ROLE_VIEWER']
     api.getStatus.mockResolvedValue(status())
     renderAt('/executions/live/ex-1')
-    expect(await screen.findByText('4 / 5')).toBeTruthy()
+    expect(await screen.findByTestId('gauge-vus')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Pause/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /Annuler/ })).toBeNull()
   })
@@ -199,8 +246,9 @@ describe('Suivi en direct', () => {
     renderAt('/executions/live/ex-1')
 
     expect(await screen.findByText('Étapes 1 à 10 sur 25')).toBeTruthy()
-    expect(screen.getByText('1. Étape 1', { exact: false })).toBeTruthy()
-    expect(screen.queryByText(/11\. .*Étape 11/)).toBeNull()
+    const stepNames = () => screen.getAllByRole('row').slice(1).map((r) => (r as HTMLTableRowElement).cells[0].textContent)
+    expect(stepNames()[0]).toBe('1GETÉtape 1')
+    expect(stepNames()).not.toContain('11GETÉtape 11')
     expect(screen.getByRole('button', { name: 'Page 2 — contient des étapes en échec' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '1' })).toBeTruthy()
 
@@ -212,10 +260,8 @@ describe('Suivi en direct', () => {
     expect(screen.getByText('Étapes 11 à 20 sur 25')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Page 1 — contient des étapes en échec' })).toBeTruthy()
 
-    fireEvent.click(screen.getByLabelText(/Afficher seulement les étapes en échec/))
-    expect(screen.getByText(/14\. .*Étape 14/)).toBeTruthy()
-    expect(screen.getByText(/3\. .*Étape 3/)).toBeTruthy()
-    expect(screen.queryByText(/1\. .*Étape 1$/)).toBeNull()
+    fireEvent.click(screen.getByRole('switch', { name: /Étapes en échec seulement \(2\)/ }))
+    expect(stepNames()).toEqual(['3GETÉtape 3', '14GETÉtape 14'])
     // 2 étapes en échec : pas de pagination.
     expect(screen.queryByText(/Étapes .* sur/)).toBeNull()
   })

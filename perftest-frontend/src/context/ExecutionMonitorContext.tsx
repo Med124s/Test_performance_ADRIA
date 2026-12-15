@@ -8,7 +8,7 @@ import {
 } from '../types/backendContracts'
 import { TERMINAL_EXECUTION_STATUSES, executionStatusMeta } from '../utils/executionStatus'
 import './executionMonitor.css'
-import { stressProgressLabel } from '../utils/stressResult'
+import { stressOutcomeTitle, stressProgressLabel } from '../utils/stressResult'
 import { currentRunIndex, secondsUntilNextRun } from '../utils/stressSeries'
 
 // Suivi en direct des exécutions lancées depuis l'interface, conservé d'une page à l'autre.
@@ -266,7 +266,9 @@ function ResultModal({ execution, series, onClose }: {
               {status.status}
             </div>
             <h5 id="em-result-title" className="mt-2 mb-1">{execution.scenarioName || 'Exécution'} : {liveStatusLabel(status.status).toLowerCase()}</h5>
-            {status.errorMessage && status.status !== 'SUCCESS' && <p className="em-muted mb-2">{status.errorMessage}</p>}
+            {/* Test de stress : le titre court du résultat (le détail est dans la page de suivi, le détail et le rapport). */}
+            {status.stress ? <p className="em-muted mb-2">{stressOutcomeTitle(status.stress)}</p>
+              : status.errorMessage && status.status !== 'SUCCESS' && <p className="em-muted mb-2">{status.errorMessage}</p>}
             <div className="em-result-grid">
               <div><strong>{stats ? stats.totalRequests : status.totalRequests}</strong><span>requêtes</span></div>
               <div><strong>{fmt(stats?.successRate, ' %')}</strong><span>taux de succès</span></div>

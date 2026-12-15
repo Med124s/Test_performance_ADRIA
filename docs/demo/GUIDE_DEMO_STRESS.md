@@ -93,9 +93,9 @@ Enregistrer le scénario. Dans la liste des scénarios, le détail affiche « Po
 
 À montrer pendant la montée :
 
-- pas de pourcentage de progression : la fin dépend de l'application, la barre affiche la phase (« Montée · 57 req/s offertes ») ;
+- pas de pourcentage de progression : la fin dépend de l'application, la frise montre la phase en cours (Échauffement, Mesure de référence, Montée, Rupture ou limite) et les jauges le débit offert et les utilisateurs virtuels jusqu'aux limites ;
 - pas de bouton **Pause** (voir E3) ;
-- le bloc « Injecteur (LoadPilot) » : si LoadPilot saturait avant la cible, le test finirait en « Annulée — non concluant » au lieu d'une fausse rupture.
+- aucun bandeau « Injecteur saturé » : si LoadPilot saturait avant la cible, ce bandeau apparaîtrait et le test finirait en « Annulée — non concluant » au lieu d'une fausse rupture.
 
 Mesure de référence de ce guide (une répétition, capacité 50 req/s) : rupture détectée **vers 63 req/s offertes et 33 utilisateurs virtuels**, à 1 min 40 s, confirmée à 1 min 55 s, critère « temps de réponse (P95) » (942 ms, 3,1 × la référence de 308 ms). Les chiffres varient d'une répétition à l'autre : à confirmer avant la démo.
 

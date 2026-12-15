@@ -47,16 +47,11 @@
 .em-result-grid strong, .em-kpi strong { font-size: 18px; color: var(--pt-text); }
 .em-result-grid span, .em-kpi span { font-size: 11.5px; color: var(--pt-text-muted); }
 
-.em-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.6rem; }
 .lr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
 .lr-spark { margin-top: 0.3rem; color: var(--pt-primary); }
 @media (max-width: 576px) { .lr-grid { grid-template-columns: 1fr; } }
 .em-kpi.ok strong { color: var(--pt-success); }
 .em-kpi.ko strong { color: var(--pt-danger); }
-.em-step-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--pt-border); }
-.em-step-dot.ok { background: var(--pt-success); }
-.em-step-dot.warn { background: var(--pt-warning); }
-.em-step-dot.ko { background: var(--pt-danger); }
 
 /* Pause : orange (dock, barre de progression, bandeau de la page de suivi). */
 .em-dock-item.paused { border-color: var(--pt-warning); }
@@ -70,7 +65,6 @@
 }
 .em-paused-banner > i { color: var(--pt-warning); font-size: 18px; }
 .em-paused-banner strong { color: var(--pt-warning); }
-.em-status-paused { color: var(--pt-warning); font-weight: 700; }
 .pt-btn-warning {
   display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.5rem 1rem; border-radius: var(--pt-radius-sm);
   border: 1px solid var(--pt-warning); background: var(--pt-warning-light); color: var(--pt-text); font-weight: 600; font-size: 13px; cursor: pointer;
@@ -78,20 +72,138 @@
 .pt-btn-warning:hover:not(:disabled) { background: var(--pt-warning); color: #fff; }
 .pt-btn-warning:disabled { opacity: 0.6; cursor: not-allowed; }
 .pt-btn-warning > i { color: inherit; }
-.em-steps-head { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; }
 
-@media (max-width: 900px) {
-  .em-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
 @media (max-width: 560px) {
-  .em-kpis, .em-result-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .em-result-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .em-progress-bar, .em-progress-bar.indeterminate { animation: none; transition: none; }
 }
 
-/* Phases de la montée d'un test de stress (suivi en direct). */
-.em-stress-phases { display: flex; flex-wrap: wrap; gap: 0.35rem; list-style: none; margin: 0; padding: 0; }
-.em-stress-phases li { font-size: 12px; padding: 0.1rem 0.55rem; border-radius: 999px; border: 1px solid var(--pt-border); color: var(--pt-text-muted); }
-.em-stress-phases li.done { color: var(--pt-success); border-color: color-mix(in srgb, var(--pt-success) 40%, var(--pt-border)); }
-.em-stress-phases li.current { color: var(--pt-primary); border-color: var(--pt-primary); font-weight: 600; }
+/* ------------------------------------------------------------ Page de suivi en direct */
+/* En-tête : statut et mode en pastilles. */
+.em-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.45rem; }
+.em-meta .pt-pill { display: inline-flex; align-items: center; gap: 0.4rem; }
+.em-mode-pill { color: var(--pt-primary); background: color-mix(in srgb, var(--pt-primary) 12%, transparent); }
+.em-pulse {
+  width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: 0 0 auto;
+  box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 45%, transparent); animation: em-pulse 1.8s ease-out infinite;
+}
+@keyframes em-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 45%, transparent); } 100% { box-shadow: 0 0 0 7px transparent; } }
+
+/* Carte principale : point de rupture, progression, ressources de l'application. */
+.pt-card.em-hero { padding: 0; }
+.em-hero-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; flex-wrap: wrap;
+  padding: 0.9rem 1.2rem; border-bottom: 1px solid var(--pt-border);
+}
+.em-hero-title { display: flex; align-items: center; gap: 0.65rem; margin: 0; font-size: 15px; font-weight: 700; color: var(--pt-text); }
+.em-hero-icon {
+  width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font-size: 16px; flex: 0 0 auto;
+  color: var(--pt-primary); background: color-mix(in srgb, var(--pt-primary) 12%, transparent);
+}
+.em-hero-aside { font-size: 13px; color: var(--pt-text-muted); display: flex; align-items: center; gap: 0.4rem; font-variant-numeric: tabular-nums; }
+.em-hero-aside b { color: var(--pt-text); font-size: 15px; }
+.em-hero-body { padding: 1.1rem 1.2rem 1.2rem; display: flex; flex-direction: column; gap: 1.2rem; }
+.em-hero-note { font-size: 12.5px; color: var(--pt-text-muted); display: flex; gap: 0.45rem; align-items: baseline; }
+.em-progress-value { font-size: 13px; font-weight: 700; color: var(--pt-text); margin-bottom: -0.2rem; font-variant-numeric: tabular-nums; }
+
+/* Frise des phases du test de stress. */
+.em-phases { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.em-phase { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.25rem; position: relative; padding: 0 0.3rem; }
+.em-phase:not(:last-child)::after {
+  content: ""; position: absolute; top: 15px; left: calc(50% + 22px); right: calc(-50% + 22px); height: 2px; background: var(--pt-border);
+}
+.em-phase.done:not(:last-child)::after { background: var(--pt-success); }
+.em-phase-dot {
+  width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; position: relative; z-index: 1;
+  border: 2px solid var(--pt-border); color: var(--pt-text-light); background: var(--pt-card-bg);
+}
+.em-phase.done .em-phase-dot { background: var(--pt-success); border-color: var(--pt-success); color: #fff; }
+.em-phase.current .em-phase-dot { border-color: var(--pt-primary); color: var(--pt-primary); box-shadow: 0 0 0 4px color-mix(in srgb, var(--pt-primary) 16%, transparent); }
+.em-phase-name { font-size: 13px; font-weight: 600; color: var(--pt-text); }
+.em-phase.todo .em-phase-name { color: var(--pt-text-muted); font-weight: 500; }
+.em-phase.current .em-phase-name { color: var(--pt-primary); }
+.em-phase-detail { font-size: 12px; color: var(--pt-text-muted); }
+
+/* Jauges : valeur clé et barre jusqu'à la limite. */
+.em-gauges { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem; }
+.em-gauges.stress { grid-template-columns: 1.25fr 1fr 1fr; }
+.em-gauge { border: 1px solid var(--pt-border); border-radius: 10px; padding: 0.8rem 0.95rem; min-width: 0; display: flex; flex-direction: column; }
+.em-gauge-label { font-size: 12px; color: var(--pt-text-muted); display: flex; align-items: center; gap: 0.4rem; }
+.em-gauge-value { font-size: 24px; font-weight: 700; line-height: 1.2; margin-top: 0.2rem; color: var(--pt-text); font-variant-numeric: tabular-nums; }
+.em-gauge-value small { font-size: 13px; font-weight: 500; color: var(--pt-text-muted); }
+.em-gauge-bar { height: 6px; border-radius: 999px; background: var(--pt-sidebar-item-hover); margin-top: 0.55rem; overflow: hidden; }
+.em-gauge-bar > i { display: block; height: 100%; border-radius: 999px; background: var(--pt-primary); transition: width 0.6s ease; }
+.em-gauge-foot {
+  font-size: 11.5px; color: var(--pt-text-muted); margin-top: auto; padding-top: 0.35rem;
+  display: flex; justify-content: space-between; gap: 0.5rem; font-variant-numeric: tabular-nums;
+}
+
+/* Titres de section et tuiles des requêtes. */
+.em-section-label { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--pt-text-muted); margin: 1.3rem 0 0.6rem; }
+.em-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.75rem; }
+.em-tile {
+  background: var(--pt-card-bg); border: 1px solid var(--pt-border); border-radius: 10px; padding: 0.75rem 0.9rem;
+  display: flex; gap: 0.7rem; align-items: center; min-width: 0;
+}
+.em-tile.tone-primary { --tone: var(--pt-primary); }
+.em-tile.tone-success { --tone: var(--pt-success); }
+.em-tile.tone-danger { --tone: var(--pt-danger); }
+.em-tile.tone-info { --tone: var(--pt-info); }
+.em-tile.tone-warning { --tone: var(--pt-warning); }
+.em-tile-icon {
+  width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font-size: 15px; flex: 0 0 auto;
+  color: var(--tone); background: color-mix(in srgb, var(--tone) 12%, transparent);
+}
+.em-tile strong { display: block; font-size: 18px; line-height: 1.2; color: var(--pt-text); font-variant-numeric: tabular-nums; }
+.em-tile strong.ok { color: var(--pt-success); }
+.em-tile strong.ko { color: var(--pt-danger); }
+.em-tile strong em { font-style: normal; font-size: 11.5px; font-weight: 600; margin-left: 0.35rem; }
+.em-tile span { font-size: 12px; color: var(--pt-text-muted); }
+
+/* Tableau des étapes. */
+.em-steps { overflow: hidden; }
+.em-steps-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap;
+  padding: 0.85rem 1.2rem; border-bottom: 1px solid var(--pt-border);
+}
+.em-steps-title { margin: 0; font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 0.5rem; color: var(--pt-text); }
+.em-count { font-size: 12px; font-weight: 600; color: var(--pt-text-muted); background: var(--pt-sidebar-item-hover); border-radius: 999px; padding: 0.05rem 0.5rem; }
+.em-only-failed { display: flex; align-items: center; gap: 0.5rem; font-size: 13px; color: var(--pt-text-muted); min-height: 0; }
+.em-only-failed .form-check-input { margin-top: 0; cursor: pointer; }
+.em-only-failed .form-check-label { cursor: pointer; }
+.em-steps-table th.num, .em-steps-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.em-step-index { color: var(--pt-text-light); margin-right: 0.55rem; font-variant-numeric: tabular-nums; }
+.em-method {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; font-weight: 700; letter-spacing: 0.02em;
+  border-radius: 5px; padding: 0.12rem 0.4rem; margin-right: 0.55rem;
+  --method: var(--pt-text-muted); color: var(--method); background: color-mix(in srgb, var(--method) 14%, transparent);
+}
+.em-method-get { --method: #0d9488; }
+.em-method-post { --method: var(--pt-primary); }
+.em-method-put { --method: #d97706; }
+.em-method-patch { --method: #9333ea; }
+.em-method-delete { --method: var(--pt-danger); }
+[data-theme="dark"] .em-method-get { --method: #2dd4bf; }
+[data-theme="dark"] .em-method-put { --method: #fbbf24; }
+[data-theme="dark"] .em-method-patch { --method: #c084fc; }
+.em-rate { display: inline-flex; align-items: center; gap: 0.6rem; justify-content: flex-end; }
+.em-rate-bar { width: 90px; height: 6px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--pt-danger) 35%, var(--pt-sidebar-item-hover)); }
+.em-rate-bar > i { display: block; height: 100%; background: var(--pt-success); }
+.em-rate-value { min-width: 3.4rem; text-align: right; }
+.em-steps-table td.em-ko { color: var(--pt-danger); font-weight: 600; }
+.em-steps-table td.em-zero { color: var(--pt-text-light); }
+
+@media (max-width: 900px) {
+  .em-gauges, .em-gauges.stress { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 700px) {
+  .em-phases { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 1rem; }
+  .em-phase::after { display: none; }
+  .em-rate-bar { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .em-pulse { animation: none; }
+  .em-gauge-bar > i { transition: none; }
+}

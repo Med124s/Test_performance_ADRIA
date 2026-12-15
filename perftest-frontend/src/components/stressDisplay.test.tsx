@@ -48,13 +48,29 @@ describe('Mode stress — affichage du résultat et de la montée', () => {
     expect(stressMarks(t, { ...BREAKPOINT, outcome: 'NO_BREAKPOINT' }, 10, 40)).toEqual({ baseline: { from: 2, to: 7 }, onset: null, confirmed: null })
   })
 
-  it('suivi en direct : phase courante, débit offert, utilisateurs et référence', () => {
-    render(<LiveStress live={LIVE} />)
+  it('suivi en direct : frise des phases, débit offert, utilisateurs, temps de réponse et référence', () => {
+    render(<LiveStress live={LIVE} avgResponseTimeMs={112.4} />)
     const card = screen.getByTestId('live-stress')
     expect(screen.getByText('Montée').getAttribute('aria-current')).toBe('step')
-    expect(nbsp(card.textContent)).toContain('Débit offert 57 req/s')
-    expect(card.textContent).toContain('Utilisateurs virtuels 12')
-    expect(nbsp(card.textContent)).toContain('P95 de référence 85 ms')
+    const phases = screen.getAllByRole('listitem').map((li) => nbsp(li.textContent))
+    expect(phases).toEqual(['Échauffement10 s · terminé', 'Mesure de référenceP95 85 ms à 2 req/s', 'Montéemontée automatique', 'Rupture ou limitearrêt automatique'])
+    expect(nbsp(screen.getByTestId('gauge-offered').textContent)).toBe('Débit offert57 req/s11 % de la limite500 req/s')
+    expect(screen.getByTestId('gauge-vus').textContent).toBe('Utilisateurs virtuels12ajoutés au besoin200')
+    expect(screen.getByTestId('gauge-response').textContent).toBe('Temps de réponse moyen112 msP95 de référence85 ms')
+    expect(nbsp(card.textContent)).toContain('1 min 35 s écoulées · 1 h au plus')
+  })
+
+  it('suivi en direct : phase en cours avec le temps restant, limite atteinte', () => {
+    const { unmount } = render(<LiveStress live={{ ...LIVE, phase: 'BASELINE', elapsedSeconds: 25, baselineP95Ms: null }} avgResponseTimeMs={null} />)
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(
+      ['Échauffement10 s · terminé', 'Mesure de référence15 s restantes', 'Montéemontée automatique', 'Rupture ou limitearrêt automatique'])
+    expect(screen.getByTestId('gauge-response').textContent).toBe('Temps de réponse moyen—P95 de référenceen cours de mesure')
+    unmount()
+
+    render(<LiveStress live={{ ...LIVE, phase: 'HOLD', holdingLimit: 'TARGET_RPS', offeredRps: 500 }} />)
+    expect(screen.getByText('Rupture ou limite').getAttribute('aria-current')).toBe('step')
+    expect(screen.getByTestId('live-stress').textContent).toContain('limite atteinte : débit cible maximal')
+    expect(screen.getByTestId('live-stress').textContent).toContain('la charge est maintenue quelques secondes')
   })
 
   it('résultat : niveau de charge au début de l’anomalie, ou montée jusqu’à la limite', () => {
@@ -79,26 +95,41 @@ describe('Mode stress — affichage du résultat et de la montée', () => {
     }
     expect(nbsp(stressOutcomeTitle(read))).toBe('Point de rupture vers 182 req/s (± 200 req/s)')
     const { unmount } = render(<StressResultCard stress={read} />)
-    expect(screen.getByTestId('stress-synthesis').textContent).toBe(read.summary)
+    expect(nbsp(screen.getByTestId('stress-synthesis').textContent)).toBe('L’application tient jusqu’à environ 182 req/s (± 200 req/s) avec 57 utilisateurs virtuels.')
     expect(screen.getByTestId('stress-precision-warning').textContent).toBe(read.precisionWarning)
     const card = nbsp(screen.getByTestId('stress-result').textContent)
+    // Une seule phrase de synthèse : ni la phrase technique du serveur ni la suite « Au-delà… » (déjà dans le tableau).
+    expect(card).not.toContain('Point de rupture vers 182 req/s offertes et 57 utilisateur(s) virtuel(s)')
+    expect(card.split('L’application tient').length).toBe(2)
     expect(card).toContain('182 req/s offertes (± 200 req/s)')
     expect(card).toContain('1 240 ms, ×4,1 la référence (300 ms)')
     expect(card).toContain('171,5 req/s, soit 93 % des 184 req/s offertes en moyenne sur la fenêtre')
     unmount()
 
-    // Test plus ancien, sans lecture du serveur : valeurs brutes, sans pourcentage ni alerte.
-    render(<StressResultCard stress={BREAKPOINT} />)
-    expect(screen.queryByTestId('stress-synthesis')).toBeNull()
+    // Test plus ancien, sans lecture du serveur : synthèse reconstruite, valeurs brutes, sans pourcentage ni alerte.
+    const { unmount: unmountOld } = render(<StressResultCard stress={BREAKPOINT} />)
+    expect(screen.getByTestId('stress-synthesis').textContent).toBe('L’application tient jusqu’à environ 182 req/s avec 57 utilisateurs virtuels.')
     expect(screen.queryByTestId('stress-precision-warning')).toBeNull()
     const old = nbsp(screen.getByTestId('stress-result').textContent)
     expect(old).toContain('Débit obtenu171,5 req/s')
     expect(old).toContain('1 240 ms (référence 300 ms)')
+    expect(old).not.toContain(BREAKPOINT.message)
+    unmountOld()
+
+    // Autres résultats : la synthèse du serveur, sinon son message (exécution plus ancienne), une seule fois.
+    const noBreak = { ...BREAKPOINT, outcome: 'NO_BREAKPOINT' as const, limit: 'TARGET_RPS' as const, message: 'Aucune rupture détectée jusqu’à 120 VU / 500 req/s.' }
+    const { unmount: unmountNoBreak } = render(<StressResultCard stress={noBreak} />)
+    expect(screen.getByTestId('stress-synthesis').textContent).toBe(noBreak.message)
+    expect(screen.getByTestId('stress-result').textContent?.split(noBreak.message).length).toBe(2)
+    unmountNoBreak()
+    render(<StressResultCard stress={{ ...noBreak, summary: 'Capacité d’au moins 500 req/s.' }} />)
+    expect(screen.getByTestId('stress-synthesis').textContent).toBe('Capacité d’au moins 500 req/s.')
+    expect(screen.getByTestId('stress-result').textContent).not.toContain(noBreak.message)
   })
 
   it('vitesse de montée : dans le suivi en direct, et dans le résultat avec la précision du point de rupture', () => {
     const { unmount } = render(<LiveStress live={{ ...LIVE, rampRpsPerSecond: 20 }} />)
-    expect(nbsp(screen.getByTestId('live-stress').textContent)).toContain('Montée +20 req/s par seconde')
+    expect(nbsp(screen.getByText('Montée').parentElement?.textContent)).toBe('Montée+20 req/s par seconde')
     unmount()
 
     const second = render(<StressResultCard stress={{ ...BREAKPOINT, rampRpsPerSecond: 20 }} />)

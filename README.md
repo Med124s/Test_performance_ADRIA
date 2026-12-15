@@ -387,11 +387,11 @@ Le script affiche les options retenues, mots de passe masqués. Il refuse de dé
     - Un champ absent, une valeur nulle ou une réponse non JSON font échouer l'étape, avec la raison.
   - Appliqués à l'identique par le test de charge et par « Tester » ; « Tester » affiche chaque contrôle dans l'onglet « Vérifications ».
   - Vides : aucun contrôle, comme avant. Une étape existante n'est pas modifiée.
-- **Surveillance de l'injecteur** (LoadPilot lui-même) : pendant chaque exécution, le suivi en direct affiche les ressources de LoadPilot.
+- **Surveillance de l'injecteur** (LoadPilot lui-même) : pendant chaque exécution, LoadPilot mesure ses propres ressources.
   - Mesures : son CPU (en % de la machine), celui de la machine, sa mémoire et ses threads virtuels actifs (un par utilisateur virtuel).
   - Fréquence : la même que la lecture CPU / RAM de la cible, ou 5 s par défaut.
-  - Au-delà de 85 % de CPU (`LOADPILOT_INJECTOR_CPU_WARNING_PERCENT`), un avertissement **« Injecteur saturé »** reste affiché jusqu'à la fin du test : les temps de réponse mesurés peuvent alors être faussés.
-  - Ces mesures sont aussi dans `GET /api/executions/{id}/status` (`injector`). Elles ne sont pas conservées après le test.
+  - Le suivi en direct n'affiche rien tant que tout va bien. Au-delà de 85 % de CPU (`LOADPILOT_INJECTOR_CPU_WARNING_PERCENT`), un bandeau **« Injecteur saturé »** apparaît et reste affiché jusqu'à la fin du test : les temps de réponse mesurés peuvent alors être faussés.
+  - Ces mesures sont dans `GET /api/executions/{id}/status` (`injector`). Elles ne sont pas conservées après le test ; en mode stress, une saturation qui arrête le test (« non concluant ») est gardée dans le motif de l'exécution, le rapport et le journal d'audit.
 - **Débit cible conseillé** : au-delà de 50 utilisateurs virtuels (`LOADPILOT_TARGET_RPS_ADVISED_ABOVE_VUS`), un scénario sans débit cible reçoit un avertissement.
   - Il s'affiche dans l'étape « Charge & résumé » et dans la réponse de l'API (`loadWarnings`).
   - Sans débit cible, le débit n'est pas borné : la charge envoyée dépend de la vitesse de la cible, et la mémoire de LoadPilot peut atteindre sa limite de sécurité.

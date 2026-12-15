@@ -55,14 +55,16 @@ export function useStepPaging<T>(items: T[], hasFailure: (item: T) => boolean, p
 
 type Paging = ReturnType<typeof useStepPaging<unknown>>
 
-/** Case « Afficher seulement les étapes en échec » (à placer dans l'en-tête du tableau). */
+/** Interrupteur « Étapes en échec seulement » (à placer dans l'en-tête du tableau). */
 export function OnlyFailedToggle({ paging, id }: { paging: Pick<Paging, 'onlyFailed' | 'setOnlyFailed' | 'failedCount'>; id: string }) {
   return (
-    <label className="d-inline-flex align-items-center gap-2 mb-0" htmlFor={id} style={{ fontSize: '12.5px', color: 'var(--pt-text-muted)', cursor: 'pointer' }}>
-      <input id={id} type="checkbox" className="form-check-input m-0" checked={paging.onlyFailed}
+    <div className="form-check form-switch em-only-failed mb-0">
+      <input id={id} type="checkbox" role="switch" className="form-check-input" checked={paging.onlyFailed}
         onChange={(e) => paging.setOnlyFailed(e.target.checked)} />
-      Afficher seulement les étapes en échec{paging.failedCount > 0 ? ` (${paging.failedCount})` : ''}
-    </label>
+      <label className="form-check-label" htmlFor={id}>
+        Étapes en échec seulement{paging.failedCount > 0 ? ` (${paging.failedCount})` : ''}
+      </label>
+    </div>
   )
 }
 

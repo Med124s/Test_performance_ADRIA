@@ -54,6 +54,20 @@ export const LIMIT_LABELS: Record<'TARGET_RPS' | 'VIRTUAL_USERS' | 'DURATION', s
   DURATION: 'durée maximale d’un test',
 }
 
+/**
+ * Synthèse en une phrase sous le titre. Rupture : le niveau tenu seulement (critères, P95, débit et refus sont dans le tableau) ;
+ * autres résultats : la synthèse du serveur, ou son message pour une exécution plus ancienne.
+ */
+export function stressSynthesisLine(stress: BackendStressResult): string | null {
+  if (stress.outcome === 'BREAKPOINT' && stress.offeredRps != null) {
+    const precision = stressPrecisionOf(stress)
+    const users = stress.virtualUsers == null ? ''
+      : ` avec ${nf(stress.virtualUsers, 0)} ${stress.virtualUsers > 1 ? 'utilisateurs virtuels' : 'utilisateur virtuel'}`
+    return `L’application tient jusqu’à environ ${formatRps(stress.offeredRps)}${precision != null ? ` (± ${formatRps(precision)})` : ''}${users}.`
+  }
+  return stress.summary ?? stress.message ?? null
+}
+
 /** Titre court du résultat. */
 export function stressOutcomeTitle(stress: BackendStressResult): string {
   switch (stress.outcome) {
