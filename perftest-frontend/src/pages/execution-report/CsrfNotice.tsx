@@ -14,7 +14,7 @@ export function csrfNoticeText(csrf: BackendCsrfCounters | null | undefined, str
   if (csrf.renewals > 0) text += ` ; ${count(csrf.renewals, 'jeton renouvelé', 'jetons renouvelés')} après un refus 403`
   text += '. Ces requêtes ne comptent pas dans les résultats.'
   // Mode stress : la récupération n'est pas pilotée par la montée.
-  if (stress && csrf.fetches > 0) text += ' Pendant la montée, elles se sont ajoutées au débit offert à la cible.'
+  if (stress && csrf.fetches > 0) text += ' Pendant la montée, elles se sont ajoutées au débit envoyé à la cible.'
   return text
 }
 

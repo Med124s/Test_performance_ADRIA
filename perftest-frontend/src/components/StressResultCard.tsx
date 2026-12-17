@@ -1,50 +1,115 @@
-import { BackendStressResult } from '../types/backendContracts'
+import { ReactNode } from 'react'
+import { BackendBreakpointCriterion, BackendStressOutcome, BackendStressResult } from '../types/backendContracts'
+import InfoTip from './InfoTip'
 import {
-  CRITERION_LABELS, LIMIT_LABELS, formatElapsed, formatRps, stressOutcomeTitle, stressP95Label, stressPrecisionOf, stressRampLabel,
-  stressSynthesisLine, stressThroughputLabel,
+  LIMIT_LABELS, formatElapsed, formatMsValue, formatRps, stressPrecisionAdvice, stressPrecisionOf, stressRampLabel, stressSynthesisLine,
 } from '../utils/stressResult'
-import '../pages/execution-report/timelineAnalysis.css'
+import { formatNumber } from '../utils/numberFormat'
+import './StressResultCard.css'
 
-// Résultat d'un test de stress : titre, synthèse en une phrase, alerte de précision, puis point de rupture (niveau de charge au début
-// de l'anomalie) ou raison de son absence.
+// Résultat d'un test de stress sur trois niveaux : la valeur et sa précision ; au moment de la rupture, les valeurs brutes
+// (temps de réponse, débit obtenu, refus) avec la cause en évidence ; en pied de carte, le début de l'anomalie et la montée.
 
-const TONE: Record<string, string> = { BREAKPOINT: 'warning', NO_BREAKPOINT: 'success', BASELINE_UNUSABLE: 'danger', INCONCLUSIVE: 'neutral' }
+const OUTCOME: Record<BackendStressOutcome | 'NONE', { tone: string; icon: string; label: string; tip?: string }> = {
+  BREAKPOINT: {
+    tone: 'warning', icon: 'bi-lightning-charge-fill', label: 'Point de rupture',
+    tip: 'Débit envoyé à l’application quand la rupture a commencé. Plus la montée est lente, plus ce point est précis.',
+  },
+  NO_BREAKPOINT: {
+    tone: 'success', icon: 'bi-shield-check', label: 'Aucune rupture',
+    tip: 'L’application a tenu jusqu’à une limite du serveur : elle supporte au moins cette charge, peut-être davantage.',
+  },
+  INCONCLUSIVE: { tone: 'neutral', icon: 'bi-cpu', label: 'Non concluant : LoadPilot saturé' },
+  BASELINE_UNUSABLE: { tone: 'danger', icon: 'bi-x-octagon', label: 'Mesure de référence impossible' },
+  NONE: { tone: 'neutral', icon: 'bi-slash-circle', label: 'Test de stress interrompu' },
+}
+
+const SIGNS_TIP = 'Valeurs mesurées pendant les 5 secondes où la rupture a commencé. '
+  + 'Temps de réponse : 95 % des requêtes ont répondu plus vite. « Normalement » : mesuré au début du test, à faible charge. '
+  + 'Requêtes refusées : délais dépassés, connexions refusées, réponses 429, 502, 503 ou 504.'
+
+function Sign({ label, value, foot, cause, testId }: { label: string; value: string; foot?: string | null; cause: boolean; testId: string }) {
+  return (
+    <div className={`sr-sign${cause ? ' cause' : ''}`} data-testid={testId}>
+      <div className="sr-sign-head"><span>{label}</span>{cause && <span className="sr-cause">cause de la rupture</span>}</div>
+      <div className="sr-sign-value">{value}</div>
+      {foot && <div className="sr-sign-foot">{foot}</div>}
+    </div>
+  )
+}
 
 export default function StressResultCard({ stress }: { stress?: BackendStressResult | null }) {
   if (!stress) return null
-  const tone = stress.outcome ? TONE[stress.outcome] : 'neutral'
+  const outcome = OUTCOME[stress.outcome ?? 'NONE']
+  const breakpoint = stress.outcome === 'BREAKPOINT'
   const precision = stressPrecisionOf(stress)
   const synthesis = stressSynthesisLine(stress)
+  const cause = (c: BackendBreakpointCriterion) => stress.criteria.includes(c)
+  const advice = stress.precisionWarning ? stressPrecisionAdvice(stress.precisionWarning) : ''
+
+  let value: ReactNode = null
+  if (breakpoint && stress.offeredRps != null) {
+    value = (
+      <>
+        <b>≈ {formatNumber(stress.offeredRps, 1)}</b><span className="sr-unit">req/s</span>
+        {precision != null && (
+          <span className={`sr-chip${stress.precisionWarning ? ' low' : ''}`} title="Précision du point de rupture">
+            <i className="bi bi-crosshair" aria-hidden="true"></i>± {formatRps(precision)}
+          </span>
+        )}
+      </>
+    )
+  } else if (stress.outcome === 'NO_BREAKPOINT' && stress.peakOfferedRps != null) {
+    value = <><b>≥ {formatNumber(stress.peakOfferedRps, 1)}</b><span className="sr-unit">req/s</span><span className="sr-chip">borne basse</span></>
+  }
+
+  const details: ReactNode[] = []
+  if (breakpoint && stress.onsetSeconds != null) {
+    details.push(<span key="onset"><i className="bi bi-clock-history" aria-hidden="true"></i>Anomalie à <b>{formatElapsed(stress.onsetSeconds)}</b>
+      {stress.detectedSeconds != null && <>, confirmée à <b>{formatElapsed(stress.detectedSeconds)}</b></>}</span>)
+  }
+  if (stress.rampRpsPerSecond != null) {
+    details.push(<span key="ramp"><i className="bi bi-graph-up-arrow" aria-hidden="true"></i>Montée <b>{stressRampLabel(stress.rampRpsPerSecond, false)}</b></span>)
+  }
+  if (stress.outcome === 'NO_BREAKPOINT' && stress.limit) {
+    details.push(<span key="limit"><i className="bi bi-flag" aria-hidden="true"></i>Arrêt à la limite <b>{LIMIT_LABELS[stress.limit]}</b></span>)
+  }
+  if (!breakpoint && stress.outcome !== 'NO_BREAKPOINT' && stress.peakVirtualUsers != null) {
+    details.push(<span key="peak"><i className="bi bi-people" aria-hidden="true"></i>Au plus <b>{formatNumber(stress.peakVirtualUsers, 0)} utilisateur(s) virtuel(s)</b>
+      {stress.peakOfferedRps != null && <> et <b>{formatRps(stress.peakOfferedRps)}</b> envoyées</>}</span>)
+  }
+
   return (
-    <div className={`pt-card mb-4 rp-stress rp-stress-${tone}`} data-testid="stress-result">
-      <div className="d-flex align-items-center gap-2 mb-1">
-        <i className="bi bi-graph-up-arrow" aria-hidden="true"></i>
-        <strong style={{ fontSize: '15px' }}>{stressOutcomeTitle(stress)}</strong>
+    <section className={`pt-card mb-4 sr-card sr-tone-${outcome.tone}`} data-testid="stress-result" aria-labelledby="stress-result-label">
+      <div className="sr-hero">
+        <span className="sr-icon" aria-hidden="true"><i className={`bi ${outcome.icon}`}></i></span>
+        <div className="sr-hero-text">
+          <h2 className="sr-label" id="stress-result-label">{outcome.label}{outcome.tip && <InfoTip text={outcome.tip} />}</h2>
+          {value && <div className="sr-value" data-testid="stress-value">{value}</div>}
+          {synthesis && <p className="sr-synthesis" data-testid="stress-synthesis">{synthesis}</p>}
+        </div>
       </div>
-      {synthesis && <p className="mb-2" style={{ fontSize: '14px' }} data-testid="stress-synthesis">{synthesis}</p>}
       {stress.precisionWarning && (
-        <p className="mb-2" style={{ fontSize: '13px', color: 'var(--pt-warning)' }} data-testid="stress-precision-warning">
-          <i className="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>{stress.precisionWarning}
-        </p>
+        <div className="sr-warning" data-testid="stress-precision-warning">
+          <i className="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+          {advice === stress.precisionWarning ? <span>{advice}</span>
+            : <span><b>Précision faible</b>{advice.startsWith(',') ? '' : ' '}{advice}</span>}
+        </div>
       )}
-      {stress.outcome === 'BREAKPOINT' && (
-        <dl className="rp-stress-facts mb-0">
-          <div><dt>Critère(s)</dt><dd>{stress.criteria.map((c) => CRITERION_LABELS[c]).join(' ; ')}</dd></div>
-          <div><dt>Début de l’anomalie</dt><dd>à {formatElapsed(stress.onsetSeconds)}{stress.detectedSeconds != null ? ` (confirmée à ${formatElapsed(stress.detectedSeconds)})` : ''}</dd></div>
-          <div><dt>Charge</dt><dd>{stress.virtualUsers ?? '—'} utilisateur(s) virtuel(s), {formatRps(stress.offeredRps)} offertes{precision != null ? ` (± ${formatRps(precision)})` : ''}</dd></div>
-          {stress.rampRpsPerSecond != null && <div><dt>Vitesse de montée</dt><dd>{stressRampLabel(stress.rampRpsPerSecond)}</dd></div>}
-          <div><dt>Débit obtenu</dt><dd>{stressThroughputLabel(stress)}</dd></div>
-          <div><dt>P95</dt><dd>{stressP95Label(stress)}</dd></div>
-          <div><dt>Refus</dt><dd>{stress.refusalPercent == null ? '—' : `${stress.refusalPercent.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`}</dd></div>
-        </dl>
+      {breakpoint && (
+        <div className="sr-signs-block">
+          <div className="sr-signs-label">Au moment de la rupture<InfoTip text={SIGNS_TIP} /></div>
+          <div className="sr-signs">
+            <Sign testId="sign-response" label="Temps de réponse" value={formatMsValue(stress.p95Ms)} cause={cause('RESPONSE_TIME')}
+              foot={stress.baselineP95Ms != null ? `normalement ${formatMsValue(stress.baselineP95Ms)}` : null} />
+            <Sign testId="sign-throughput" label="Débit obtenu" value={formatRps(stress.throughputRps)} cause={cause('THROUGHPUT')}
+              foot={(stress.windowOfferedRps ?? stress.offeredRps) != null ? `sur ${formatRps(stress.windowOfferedRps ?? stress.offeredRps)} envoyées` : null} />
+            <Sign testId="sign-refusals" label="Requêtes refusées" cause={cause('REFUSALS')} foot="délais dépassés ou refus du serveur"
+              value={stress.refusalPercent == null ? '—' : `${formatNumber(stress.refusalPercent, 1)} %`} />
+          </div>
+        </div>
       )}
-      {stress.outcome !== 'BREAKPOINT' && stress.peakVirtualUsers != null && (
-        <p className="mb-0" style={{ fontSize: '13px' }}>
-          Montée jusqu’à {stress.peakVirtualUsers} utilisateur(s) virtuel(s) et {formatRps(stress.peakOfferedRps)} offertes
-          {stress.rampRpsPerSecond != null ? ` (${stressRampLabel(stress.rampRpsPerSecond, false)})` : ''}
-          {stress.outcome === 'NO_BREAKPOINT' && stress.limit ? `, arrêtée à la limite du serveur (${LIMIT_LABELS[stress.limit]}).` : '.'}
-        </p>
-      )}
-    </div>
+      {details.length > 0 && <div className="sr-details" data-testid="stress-details">{details}</div>}
+    </section>
   )
 }

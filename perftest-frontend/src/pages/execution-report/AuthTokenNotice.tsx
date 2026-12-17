@@ -13,7 +13,7 @@ export function authTokenNoticeText(token: BackendAuthTokenCounters | null | und
   if (token.renewals > 0) text += ` ; ${count(token.renewals, 'jeton renouvelé', 'jetons renouvelés')} après un refus 401`
   text += '. Ces requêtes ne comptent pas dans les résultats.'
   // Mode stress : les renouvellements ne sont pas pilotés par la montée.
-  if (stress && token.requests > 1) text += ' Pendant la montée, elles se sont ajoutées au débit offert à la cible.'
+  if (stress && token.requests > 1) text += ' Pendant la montée, elles se sont ajoutées au débit envoyé à la cible.'
   return text
 }
 

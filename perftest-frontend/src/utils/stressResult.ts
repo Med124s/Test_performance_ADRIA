@@ -23,19 +23,6 @@ export function stressPrecisionOf(stress: BackendStressResult): number | null {
   return stress.rampRpsPerSecond == null ? null : WINDOW_SECONDS * stress.rampRpsPerSecond
 }
 
-/** P95 au début de la rupture, rapporté à la référence (×N) ; les deux valeurs en ms toujours affichées. */
-export function stressP95Label(stress: BackendStressResult): string {
-  const reference = formatMsValue(stress.baselineP95Ms)
-  if (stress.p95Ratio == null) return `${formatMsValue(stress.p95Ms)} (référence ${reference})`
-  return `${formatMsValue(stress.p95Ms)}, ×${nf(stress.p95Ratio)} la référence (${reference})`
-}
-
-/** Débit obtenu, en % du débit offert moyen de la même fenêtre quand il est connu. */
-export function stressThroughputLabel(stress: BackendStressResult): string {
-  if (stress.throughputPercent == null || stress.windowOfferedRps == null) return formatRps(stress.throughputRps)
-  return `${formatRps(stress.throughputRps)}, soit ${nf(stress.throughputPercent, 0)} % des ${formatRps(stress.windowOfferedRps)} offertes en moyenne sur la fenêtre`
-}
-
 /** « 3 min 42 s » ou « 42 s ». */
 export function formatElapsed(seconds: number | null | undefined): string {
   if (seconds == null) return '—'
@@ -45,7 +32,7 @@ export function formatElapsed(seconds: number | null | undefined): string {
 export const CRITERION_LABELS: Record<BackendBreakpointCriterion, string> = {
   RESPONSE_TIME: 'temps de réponse (P95)',
   REFUSALS: 'refus (délais, connexions refusées, 429, 502/503/504)',
-  THROUGHPUT: 'débit obtenu sous le débit offert',
+  THROUGHPUT: 'débit obtenu sous le débit envoyé',
 }
 
 export const LIMIT_LABELS: Record<'TARGET_RPS' | 'VIRTUAL_USERS' | 'DURATION', string> = {
@@ -54,18 +41,31 @@ export const LIMIT_LABELS: Record<'TARGET_RPS' | 'VIRTUAL_USERS' | 'DURATION', s
   DURATION: 'durée maximale d’un test',
 }
 
+const usersLabel = (count: number) => `${nf(count, 0)} ${count > 1 ? 'utilisateurs virtuels' : 'utilisateur virtuel'}`
+
 /**
- * Synthèse en une phrase sous le titre. Rupture : le niveau tenu seulement (critères, P95, débit et refus sont dans le tableau) ;
- * autres résultats : la synthèse du serveur, ou son message pour une exécution plus ancienne.
+ * Synthèse en une phrase sous la valeur, en valeurs brutes. Mesure de référence impossible ou test interrompu :
+ * la synthèse du serveur, ou son message pour une exécution plus ancienne.
  */
 export function stressSynthesisLine(stress: BackendStressResult): string | null {
-  if (stress.outcome === 'BREAKPOINT' && stress.offeredRps != null) {
-    const precision = stressPrecisionOf(stress)
-    const users = stress.virtualUsers == null ? ''
-      : ` avec ${nf(stress.virtualUsers, 0)} ${stress.virtualUsers > 1 ? 'utilisateurs virtuels' : 'utilisateur virtuel'}`
-    return `L’application tient jusqu’à environ ${formatRps(stress.offeredRps)}${precision != null ? ` (± ${formatRps(precision)})` : ''}${users}.`
+  switch (stress.outcome) {
+    case 'BREAKPOINT':
+      if (stress.offeredRps == null) break
+      return `L’application tient jusqu’à environ ${formatRps(stress.offeredRps)}${stress.virtualUsers == null ? '' : `, envoyées par ${usersLabel(stress.virtualUsers)}`}.`
+    case 'NO_BREAKPOINT':
+      return `L’application a tenu jusqu’à la limite du serveur${stress.limit ? ` (${LIMIT_LABELS[stress.limit]})` : ''}`
+        + `${stress.peakVirtualUsers == null ? '' : ` avec ${usersLabel(stress.peakVirtualUsers)}`}.`
+    case 'INCONCLUSIVE':
+      return `LoadPilot a atteint sa propre limite avant l’application${stress.peakOfferedRps == null ? '' : ` (au plus ${formatRps(stress.peakOfferedRps)} envoyées)`}`
+        + ' : ce n’est pas la capacité de l’application.'
   }
   return stress.summary ?? stress.message ?? null
+}
+
+/** Alerte de précision sans son début (« ± 250 req/s pour une rupture vers 52 req/s »), déjà lisible dans la valeur ; texte complet sinon. */
+export function stressPrecisionAdvice(warning: string): string {
+  const match = /^Précision faible : ± .+? pour une rupture vers .+?req\/s(?=[ ,(])/.exec(warning)
+  return match ? warning.slice(match[0].length).replace(/^ /, '') : warning
 }
 
 /** Titre court du résultat. */
@@ -96,6 +96,6 @@ export function stressProgressLabel(live: BackendStressLive): string {
     const end = live.phase === 'WARMUP' ? live.warmupEndSeconds : live.baselineEndSeconds
     return `${phase} · ${Math.max(0, end - live.elapsedSeconds)} s restantes`
   }
-  if (live.phase === 'HOLD' && live.holdingLimit) return `${phase} (${LIMIT_LABELS[live.holdingLimit]}) · ${formatRps(live.offeredRps)} offertes`
-  return `${phase} · ${formatRps(live.offeredRps)} offertes`
+  if (live.phase === 'HOLD' && live.holdingLimit) return `${phase} (${LIMIT_LABELS[live.holdingLimit]}) · ${formatRps(live.offeredRps)} envoyées`
+  return `${phase} · ${formatRps(live.offeredRps)} envoyées`
 }

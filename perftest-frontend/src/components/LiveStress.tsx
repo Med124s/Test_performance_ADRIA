@@ -4,7 +4,7 @@ import { formatNumber } from '../utils/numberFormat'
 import { LIMIT_LABELS, formatElapsed, formatMsValue, formatRps, stressRampLabel } from '../utils/stressResult'
 import { STRESS_RAMP, formatApproxSeconds } from '../pages/scenario-wizard/wizardModel'
 
-// Suivi en direct de la montée d'un test de stress : frise des phases, débit offert, utilisateurs virtuels, temps de réponse.
+// Suivi en direct de la montée d'un test de stress : frise des phases, débit envoyé, utilisateurs virtuels, temps de réponse.
 
 const PHASES: { key: BackendStressLive['phase']; label: string; icon: string }[] = [
   { key: 'WARMUP', label: 'Échauffement', icon: 'bi-thermometer-half' },
@@ -56,7 +56,7 @@ export default function LiveStress({ live, avgResponseTimeMs }: { live?: Backend
         </div>
       )}
       <div className="em-gauges stress">
-        <LiveGauge testId="gauge-offered" icon="bi-speedometer2" label="Débit offert" value={formatNumber(live.offeredRps, 1)} unit="req/s"
+        <LiveGauge testId="gauge-offered" icon="bi-speedometer2" label="Débit envoyé" value={formatNumber(live.offeredRps, 1)} unit="req/s"
           percent={offeredPercent} foot={offeredPercent != null ? `${Math.round(offeredPercent)} % de la limite` : null} footRight={formatRps(live.maxRps)} />
         <LiveGauge testId="gauge-vus" icon="bi-people" label="Utilisateurs virtuels" value={formatNumber(live.virtualUsers, 0)}
           percent={live.maxVirtualUsers > 0 ? (live.virtualUsers / live.maxVirtualUsers) * 100 : null}

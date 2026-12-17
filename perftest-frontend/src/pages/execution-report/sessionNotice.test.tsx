@@ -11,7 +11,7 @@ describe('Mode Session : mention dans le détail et le rapport', () => {
         + 'Ces requêtes ne comptent pas dans les résultats.')
     expect(sessionNoticeText({ logins: 1, failures: 0, renewals: 0 }, true))
       .toBe('Mode Session : 1 requête de connexion. Ces requêtes ne comptent pas dans les résultats. '
-        + 'Pendant la montée, elles se sont ajoutées au débit offert à la cible.')
+        + 'Pendant la montée, elles se sont ajoutées au débit envoyé à la cible.')
   })
 
   it('rien hors mode Session', () => {

@@ -93,7 +93,7 @@ Enregistrer le scénario. Dans la liste des scénarios, le détail affiche « Po
 
 À montrer pendant la montée :
 
-- pas de pourcentage de progression : la fin dépend de l'application, la frise montre la phase en cours (Échauffement, Mesure de référence, Montée, Rupture ou limite) et les jauges le débit offert et les utilisateurs virtuels jusqu'aux limites ;
+- pas de pourcentage de progression : la fin dépend de l'application, la frise montre la phase en cours (Échauffement, Mesure de référence, Montée, Rupture ou limite) et les jauges le débit envoyé et les utilisateurs virtuels jusqu'aux limites ;
 - pas de bouton **Pause** (voir E3) ;
 - aucun bandeau « Injecteur saturé » : si LoadPilot saturait avant la cible, ce bandeau apparaîtrait et le test finirait en « Annulée — non concluant » au lieu d'une fausse rupture.
 
@@ -105,8 +105,9 @@ Fin du test : statut **« Seuils dépassés »**, raison sous le badge « Point 
 
 **Voir le rapport** :
 
-- encadré **POINT DE RUPTURE** : titre « Point de rupture vers 63 req/s (± 5 req/s) », puis une **phrase de synthèse** à lire telle quelle (« L'application tient jusqu'à environ 63 req/s (± 5 req/s) avec 33 utilisateurs virtuels. Au-delà, les temps de réponse sont multipliés par 3,1… ») ;
-- détail : critère(s), début de l'anomalie et confirmation, utilisateurs virtuels, débit obtenu en % du débit offert moyen de la fenêtre, vitesse de montée et précision, P95 avec ×N et les deux valeurs en ms, taux de refus ;
+- carte **POINT DE RUPTURE** : « ≈ 63 req/s » en grand avec la précision « ± 5 req/s », puis la phrase « L'application tient jusqu'à environ 63 req/s, envoyées par 33 utilisateurs virtuels. » ;
+- **Au moment de la rupture**, en valeurs brutes : temps de réponse (« 942 ms, normalement 308 ms », marqué « cause de la rupture »), débit obtenu (« sur … req/s envoyées »), requêtes refusées ;
+- en pied de carte : début de l'anomalie et confirmation, vitesse de montée ;
 - si la précision dépasse 20 % de la valeur (montée rapide, ou rupture à faible charge), une alerte propose une vitesse de montée plus lente ;
 - le niveau de charge rapporté est celui du **début** de l'anomalie, pas celui du moment où le test s'est arrêté ;
 - graphique « Utilisateurs, débit et temps de réponse » : **zone verte** = mesure de référence, **ligne orange** = début de la rupture, **ligne rouge** = confirmation ;

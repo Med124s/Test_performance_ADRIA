@@ -13,7 +13,7 @@ export function sessionNoticeText(session: BackendSessionCounters | null | undef
   if (session.renewals > 0) text += ` ; ${count(session.renewals, 'reconnexion', 'reconnexions')} après une session expirée`
   text += '. Ces requêtes ne comptent pas dans les résultats.'
   // Mode stress : les connexions des nouveaux utilisateurs virtuels ne sont pas pilotées par la montée.
-  if (stress && session.logins > 0) text += ' Pendant la montée, elles se sont ajoutées au débit offert à la cible.'
+  if (stress && session.logins > 0) text += ' Pendant la montée, elles se sont ajoutées au débit envoyé à la cible.'
   return text
 }
 

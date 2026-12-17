@@ -14,9 +14,9 @@ describe('Protection CSRF : mention dans le détail et le rapport', () => {
     expect(csrfNoticeText({ fetches: 4, failures: 0, renewals: 2 }, false)).toContain('2 jetons renouvelés après un refus 403')
   })
 
-  it('test de stress : signalées comme ajoutées au débit offert', () => {
+  it('test de stress : signalées comme ajoutées au débit envoyé', () => {
     expect(csrfNoticeText({ fetches: 1200, failures: 0, renewals: 0 }, true))
-      .toMatch(/requêtes de récupération du jeton\. .*Pendant la montée, elles se sont ajoutées au débit offert à la cible\.$/)
+      .toMatch(/requêtes de récupération du jeton\. .*Pendant la montée, elles se sont ajoutées au débit envoyé à la cible\.$/)
   })
 
   it('rien sans protection, ni si elle n’a rien envoyé', () => {

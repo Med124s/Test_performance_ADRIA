@@ -24,7 +24,7 @@ const duration = (ms: number | null) => (ms == null ? '—' : ms >= 60_000 ? `${
 
 const ROWS: Row[] = [
   { label: 'Mode de charge', direction: 'neutral', value: () => null, format: (c) => (c.loadMode === 'STRESS' ? 'Point de rupture' : 'Charge configurée') },
-  { label: 'Point de rupture', hint: 'Test de stress : débit offert au début de la rupture', direction: 'higher', value: (c) => c.breakpointOfferedRps ?? null,
+  { label: 'Point de rupture', hint: 'Test de stress : débit envoyé au début de la rupture', direction: 'higher', value: (c) => c.breakpointOfferedRps ?? null,
     format: (c) => (c.loadMode !== 'STRESS' ? '—' : c.breakpointOfferedRps == null ? 'Aucune rupture' : formatRps(c.breakpointOfferedRps)) },
   { label: 'Utilisateurs virtuels', hint: 'Test de stress : pic de la montée automatique', direction: 'neutral', value: (c) => c.virtualUsers, format: (c) => formatNumber(c.virtualUsers, 0) },
   { label: 'Ramp-up', direction: 'neutral', value: (c) => c.rampUpSeconds, format: (c) => (c.rampUpSeconds == null ? '—' : `${c.rampUpSeconds} s`) },

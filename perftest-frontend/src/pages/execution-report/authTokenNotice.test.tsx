@@ -12,7 +12,7 @@ describe('Jeton de l’application : mention dans le détail et le rapport', () 
     expect(authTokenNoticeText({ requests: 1, failures: 0, earlyRenewals: 0, renewals: 0 }, true))
       .toBe("Jeton de l'application : 1 demande de jeton. Ces requêtes ne comptent pas dans les résultats.")
     expect(authTokenNoticeText({ requests: 3, failures: 0, earlyRenewals: 2, renewals: 0 }, true))
-      .toContain('Pendant la montée, elles se sont ajoutées au débit offert à la cible.')
+      .toContain('Pendant la montée, elles se sont ajoutées au débit envoyé à la cible.')
   })
 
   it('rien sans jeton à obtenir', () => {

@@ -1,0 +1,69 @@
+/* Résultat d'un test de stress (préfixe sr-) : valeur et précision, valeurs au moment de la rupture, détails en pied de carte. */
+
+.pt-card.sr-card { padding: 0; overflow: hidden; position: relative; }
+.sr-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--sr-tone); }
+.sr-card.sr-tone-warning { --sr-tone: var(--pt-warning); --sr-tone-text: #B45309; }
+.sr-card.sr-tone-success { --sr-tone: var(--pt-success); --sr-tone-text: #15803D; }
+.sr-card.sr-tone-danger { --sr-tone: var(--pt-danger); --sr-tone-text: var(--pt-danger); }
+.sr-card.sr-tone-neutral { --sr-tone: var(--pt-text-muted); --sr-tone-text: var(--pt-text-muted); }
+[data-theme="dark"] .sr-card.sr-tone-warning { --sr-tone-text: #FBBF24; }
+[data-theme="dark"] .sr-card.sr-tone-success { --sr-tone-text: #4ADE80; }
+
+/* Niveau 1 : la valeur. */
+.sr-hero { display: flex; gap: 1.3rem; align-items: center; padding: 1.2rem 1.4rem 1.05rem 1.6rem; }
+.sr-icon {
+  width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; font-size: 21px; flex: 0 0 auto;
+  color: var(--sr-tone); background: color-mix(in srgb, var(--sr-tone) 14%, transparent);
+}
+.sr-hero-text { min-width: 0; }
+.sr-label {
+  margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--sr-tone-text);
+  display: flex; align-items: center; gap: 0.2rem;
+}
+.sr-value { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.1rem; }
+.sr-value b { font-size: 30px; font-weight: 800; line-height: 1.15; color: var(--pt-text); font-variant-numeric: tabular-nums; }
+.sr-unit { font-size: 16px; font-weight: 600; color: var(--pt-text-muted); }
+.sr-chip {
+  align-self: center; display: inline-flex; align-items: center; gap: 0.35rem; font-size: 12.5px; font-weight: 600;
+  border-radius: 999px; padding: 0.12rem 0.6rem; color: var(--pt-text-muted); background: var(--pt-sidebar-item-hover);
+}
+.sr-chip.low { color: var(--sr-tone-text); background: color-mix(in srgb, var(--pt-warning) 16%, transparent); }
+.sr-synthesis { margin: 0.2rem 0 0; font-size: 13.5px; color: var(--pt-text-muted); }
+
+.sr-warning {
+  margin: 0 1.4rem 1rem 1.6rem; padding: 0.55rem 0.8rem; border-radius: 8px; font-size: 12.5px; display: flex; gap: 0.55rem; align-items: flex-start;
+  color: var(--pt-text); background: color-mix(in srgb, var(--pt-warning) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--pt-warning) 35%, var(--pt-border));
+}
+.sr-warning > i { color: var(--pt-warning); margin-top: 0.1rem; }
+.sr-warning b { font-weight: 600; }
+
+/* Niveau 2 : au moment de la rupture. */
+.sr-signs-block { padding: 0 1.4rem 1.1rem 1.6rem; }
+.sr-signs-label { font-size: 12px; color: var(--pt-text-muted); margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.2rem; }
+.sr-signs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
+.sr-sign { border: 1px solid var(--pt-border); border-radius: 10px; padding: 0.7rem 0.85rem; min-width: 0; }
+.sr-sign.cause {
+  border-color: color-mix(in srgb, var(--sr-tone) 60%, var(--pt-border));
+  background: color-mix(in srgb, var(--sr-tone) 7%, var(--pt-card-bg));
+}
+.sr-sign-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; font-size: 12px; color: var(--pt-text-muted); }
+.sr-cause {
+  font-size: 10.5px; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap; color: var(--sr-tone-text);
+  background: color-mix(in srgb, var(--sr-tone) 18%, transparent); padding: 0.05rem 0.45rem; border-radius: 999px;
+}
+.sr-sign-value { font-size: 19px; font-weight: 700; margin-top: 0.15rem; color: var(--pt-text); font-variant-numeric: tabular-nums; }
+.sr-sign-foot { font-size: 11.5px; color: var(--pt-text-muted); margin-top: 0.1rem; }
+
+/* Niveau 3 : détails techniques. */
+.sr-details {
+  border-top: 1px solid var(--pt-border); background: color-mix(in srgb, var(--pt-sidebar-item-hover) 55%, var(--pt-card-bg));
+  padding: 0.6rem 1.4rem 0.65rem 1.6rem; display: flex; flex-wrap: wrap; gap: 0.3rem 1.6rem; font-size: 12px; color: var(--pt-text-muted);
+}
+.sr-details i { margin-right: 0.4rem; }
+.sr-details b { color: var(--pt-text); font-weight: 500; }
+
+@media (max-width: 760px) {
+  .sr-signs { grid-template-columns: minmax(0, 1fr); }
+  .sr-hero { align-items: flex-start; }
+}
