@@ -28,23 +28,73 @@ export const latencyConfig = {
 
 // Capacité simulée — démonstration du mode stress de LoadPilot (recherche du point de rupture).
 // Sans elle, cette API tient bien plus que les plafonds de LoadPilot et aucune rupture n'apparaît.
+// Cible témoin seulement : LoadPilot ne lit jamais ces variables, il doit retrouver la limite par ses mesures HTTP.
 //
-//   CAPACITY_RPS  requêtes par seconde que l'API tient sans ralentir ; non défini ou 0 = désactivée (défaut).
+//   CAPACITY_MODEL  comportement au-delà de la capacité (défaut : delay si CAPACITY_RPS est défini, sinon désactivée)
+//                     delay      ralentissement, puis 503 au-delà du double (comportement historique) ;
+//                     errors     500 immédiate pour les requêtes en trop (ressource épuisée, sans ralentir) ;
+//                     ratelimit  429 immédiate avec Retry-After: 1 pour les requêtes en trop (limitation de débit) ;
+//                     queue      MAX_CONCURRENCY traitements simultanés, les autres attendent dans une file de
+//                                MAX_QUEUE places, 503 quand elle est pleine : vrai plateau du débit.
+//   CAPACITY_RPS    modèles delay, errors et ratelimit : requêtes par seconde tenues sans effet ; non défini ou 0 = désactivée.
+//   MAX_CONCURRENCY modèle queue : requêtes traitées en même temps (entier >= 1). La capacité en req/s n'est pas réglée :
+//                   elle découle de la latence des routes (MAX_CONCURRENCY / latence moyenne).
+//   MAX_QUEUE       modèle queue : places d'attente (entier >= 0, 100 par défaut ; 0 = 503 dès que tout est occupé).
 //
-// Au-delà, chaque requête attend OVERLOAD_STEP_MS de plus par tranche de 10 % de dépassement
+// Modèle delay : au-delà de la capacité, chaque requête attend OVERLOAD_STEP_MS de plus par tranche de 10 % de dépassement
 // (+200 ms à 110 % de la capacité, +1 s à 150 %) ; au-delà du double, réponse 503 immédiate.
 // Les routes de santé, de métriques et de remise à zéro ne sont jamais concernées.
 export const OVERLOAD_STEP_MS = 200
+export const CAPACITY_MODELS = ['delay', 'errors', 'ratelimit', 'queue']
+export const DEFAULT_MAX_QUEUE = 100
+
+const CAPACITY_OFF = { model: 'off', capacityRps: 0, maxConcurrency: 0, maxQueue: 0 }
+
+/** Entier >= min ; undefined si la variable est absente, null si elle est invalide. */
+function readInteger(env, name, min) {
+  const raw = env[name]
+  if (raw === undefined || String(raw).trim() === '') return undefined
+  const value = Number(String(raw).trim())
+  if (!Number.isInteger(value) || value < min) {
+    console.warn(`[config] ${name}="${raw}" ignoré : attendu un entier >= ${min}.`)
+    return null
+  }
+  return value
+}
 
 export function buildCapacityConfig(env = process.env) {
+  const rawModel = String(env.CAPACITY_MODEL ?? '').trim().toLowerCase()
+  let model = rawModel === '' ? null : rawModel
+  if (model !== null && !CAPACITY_MODELS.includes(model)) {
+    console.warn(`[config] CAPACITY_MODEL="${env.CAPACITY_MODEL}" ignoré : attendu ${CAPACITY_MODELS.join(', ')}.`)
+    model = null
+  }
+
+  if (model === 'queue') {
+    if (env.CAPACITY_RPS !== undefined && String(env.CAPACITY_RPS).trim() !== '') {
+      console.warn('[config] CAPACITY_RPS ignoré avec CAPACITY_MODEL=queue : la capacité découle de MAX_CONCURRENCY et de la latence.')
+    }
+    const maxConcurrency = readInteger(env, 'MAX_CONCURRENCY', 1)
+    if (!maxConcurrency) {
+      if (maxConcurrency === undefined) console.warn('[config] CAPACITY_MODEL=queue sans MAX_CONCURRENCY : capacité simulée désactivée.')
+      return CAPACITY_OFF
+    }
+    const maxQueue = readInteger(env, 'MAX_QUEUE', 0)
+    return { model, capacityRps: 0, maxConcurrency, maxQueue: maxQueue ?? DEFAULT_MAX_QUEUE }
+  }
+
   const raw = env.CAPACITY_RPS
-  if (raw === undefined || String(raw).trim() === '') return { capacityRps: 0 }
+  if (raw === undefined || String(raw).trim() === '') {
+    if (model) console.warn(`[config] CAPACITY_MODEL=${model} sans CAPACITY_RPS : capacité simulée désactivée.`)
+    return CAPACITY_OFF
+  }
   const value = Number(String(raw).trim())
   if (!Number.isFinite(value) || value < 0) {
     console.warn(`[config] CAPACITY_RPS="${raw}" ignoré : attendu un nombre de requêtes par seconde (0 = désactivée).`)
-    return { capacityRps: 0 }
+    return CAPACITY_OFF
   }
-  return { capacityRps: value }
+  if (value === 0) return CAPACITY_OFF
+  return { model: model ?? 'delay', capacityRps: value, maxConcurrency: 0, maxQueue: 0 }
 }
 
 export const capacityConfig = buildCapacityConfig()
@@ -152,6 +202,9 @@ export const oauthConfig = buildOAuthConfig()
 //   ERROR_RATE         taux total d'erreurs aléatoires, réparti 5/7 en 409 et 2/7 en 500 (défaut 0.07)
 //   CONFLICT_RATE      taux de 409 seul (prioritaire sur la répartition de ERROR_RATE)
 //   SERVER_ERROR_RATE  taux de 500 seul (prioritaire sur la répartition de ERROR_RATE)
+//   ERROR_RATE_READS   1 / true : mêmes taux aussi sur les lectures métier (GET /api/account/balance,
+//                      GET /api/agent/history, voir readErrors.js) ; désactivé par défaut. Bruit d'erreurs
+//                      sans créer de données de démo (essai de référence R6 du mode stress).
 // Une valeur s'écrit 0.07, 7 ou 7% (au-dessus de 1, elle est lue comme un pourcentage).
 // ERROR_RATE=0 désactive complètement les erreurs aléatoires.
 const DEFAULT_CONFLICT = 0.05
@@ -180,7 +233,12 @@ export function buildErrorSimulationConfig(env = process.env) {
     console.warn('[config] Somme des taux d\'erreur > 100 % : ramenée à 100 %.')
     serverError = 1 - conflict
   }
-  return { conflict409Probability: conflict, serverError500Probability: serverError }
+  const rawReads = String(env.ERROR_RATE_READS ?? '').trim().toLowerCase()
+  const reads = ['1', 'true', 'yes', 'oui'].includes(rawReads)
+  if (rawReads !== '' && !reads && !['0', 'false', 'no', 'non'].includes(rawReads)) {
+    console.warn(`[config] ERROR_RATE_READS="${env.ERROR_RATE_READS}" ignoré : attendu 1 ou 0.`)
+  }
+  return { conflict409Probability: conflict, serverError500Probability: serverError, reads }
 }
 
 export const errorSimulationConfig = buildErrorSimulationConfig()

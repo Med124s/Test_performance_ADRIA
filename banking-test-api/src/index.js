@@ -11,9 +11,11 @@ import promClient from 'prom-client'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { db, nextId, resetDatabase, resetTestData, dataSummary } from './db.js'
 import {
-  latencyConfig, rollSimulatedOutcome, errorSimulationConfig, capacityConfig, overloadOutcome, csrfConfig, sessionConfig,
+  latencyConfig, rollSimulatedOutcome, errorSimulationConfig, capacityConfig, csrfConfig, sessionConfig,
   oauthConfig, OAUTH_SCOPES,
 } from './config.js'
+import { capacityMiddleware, describeCapacity } from './capacity.js'
+import { createReadErrorSimulator, READ_ERROR_ROUTES } from './readErrors.js'
 
 const app = express()
 
@@ -26,23 +28,11 @@ app.options('*', cors())
 app.use(express.json())
 
 // ------------------------------------------------------------
-// Capacité simulée (CAPACITY_RPS, voir config.js) : au-delà, l'API ralentit
-// puis refuse (503), comme un vrai serveur saturé. Désactivée par défaut.
+// Capacité simulée (CAPACITY_MODEL, CAPACITY_RPS, MAX_CONCURRENCY, voir
+// config.js et capacity.js) : au-delà, l'API ralentit, refuse ou met en
+// file, comme un vrai serveur saturé. Désactivée par défaut.
 // ------------------------------------------------------------
-const CAPACITY_EXEMPT = new Set(['/health', '/metrics', '/api/admin/reset', '/api/reset'])
-const recentArrivals = [] // horodatages (ms) des requêtes de la dernière seconde
-app.use(async (req, res, next) => {
-  if (!capacityConfig.capacityRps || CAPACITY_EXEMPT.has(req.path)) return next()
-  const now = Date.now()
-  recentArrivals.push(now)
-  while (recentArrivals.length && recentArrivals[0] <= now - 1000) recentArrivals.shift()
-  const { extraMs, unavailable } = overloadOutcome(recentArrivals.length, capacityConfig.capacityRps)
-  if (unavailable) {
-    return res.status(503).json({ success: false, error: 'Service indisponible : capacité dépassée (simulation CAPACITY_RPS).' })
-  }
-  if (extraMs > 0) await new Promise((resolve) => setTimeout(resolve, extraMs))
-  next()
-})
+app.use(capacityMiddleware(capacityConfig))
 
 // ------------------------------------------------------------
 // Latence simulée — configurable via ?latency=<ms> (plafonnée), sinon
@@ -466,6 +456,19 @@ app.post('/oauth/token', express.urlencoded({ extended: false }), async (req, re
   res.status(200).json({ access_token: accessToken, token_type: 'Bearer', expires_in: oauthConfig.tokenTtlSeconds, scope })
 })
 
+// Erreurs aléatoires sur les lectures (ERROR_RATE_READS, désactivé par défaut) : comptées dans
+// banking_simulated_read_errors_total, métrique déclarée seulement quand l'option est active.
+const simulatedReadErrors = errorSimulationConfig.reads
+  ? new promClient.Counter({
+    name: 'banking_simulated_read_errors_total',
+    help: 'Erreurs aléatoires envoyées sur les lectures (ERROR_RATE_READS)',
+    labelNames: ['route', 'status'],
+  })
+  : null
+const simulateReadError = createReadErrorSimulator(errorSimulationConfig, {
+  onError: (route, status) => simulatedReadErrors.inc({ route, status: String(status) }),
+})
+
 // ============================================================
 // GET /api/account/balance
 // ============================================================
@@ -473,6 +476,7 @@ app.get('/api/account/balance', async (req, res) => {
   await simulateLatency(req)
   const userId = requireAuth(req, res)
   if (!userId) return
+  if (simulateReadError(req, res)) return
   const accountId = agentAccountFor(userId)
   const account = db.prepare('SELECT * FROM accounts WHERE id = ?').get(accountId)
   if (!account) {
@@ -494,6 +498,7 @@ app.get('/api/agent/history', async (req, res) => {
   await simulateLatency(req)
   const userId = requireAuth(req, res)
   if (!userId) return
+  if (simulateReadError(req, res)) return
   const accountId = agentAccountFor(userId)
   const rows = db.prepare('SELECT * FROM transactions WHERE account_id = ? ORDER BY date DESC').all(accountId)
   res.status(200).json({
@@ -1011,10 +1016,9 @@ app.listen(PORT, () => {
   console.log(`Banking Test API prêt sur http://localhost:${PORT}`)
   const pct = (v) => `${Math.round(v * 1000) / 10} %`
   console.log(`Erreurs aléatoires : ${pct(errorSimulationConfig.conflict409Probability)} de 409, `
-    + `${pct(errorSimulationConfig.serverError500Probability)} de 500 (réglable avec ERROR_RATE)`)
-  console.log(capacityConfig.capacityRps
-    ? `Capacité simulée : ${capacityConfig.capacityRps} req/s, puis ralentissement et 503 au-delà du double (CAPACITY_RPS)`
-    : 'Capacité simulée : désactivée (CAPACITY_RPS non défini)')
+    + `${pct(errorSimulationConfig.serverError500Probability)} de 500 (réglable avec ERROR_RATE)`
+    + (errorSimulationConfig.reads ? `, aussi sur les lectures ${READ_ERROR_ROUTES.join(' et ')} (ERROR_RATE_READS)` : ''))
+  console.log(describeCapacity(capacityConfig))
   console.log(csrfConfig.mode === 'off'
     ? 'Protection CSRF : désactivée (CSRF_MODE non défini)'
     : `Protection CSRF : mode ${csrfConfig.mode}, jeton par GET /api/csrf`

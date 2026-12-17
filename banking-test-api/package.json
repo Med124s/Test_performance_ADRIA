@@ -6,7 +6,9 @@
   "description": "Serveur de test bancaire fictif, isolé de PERFTEST — cible HTTP réelle pour ses tests de performance. Données 100% fictives, aucune API bancaire réelle.",
   "scripts": {
     "start": "node --no-warnings src/index.js",
-    "dev": "node --no-warnings --watch src/index.js"
+    "dev": "node --no-warnings --watch src/index.js",
+    "test": "node --no-warnings --test",
+    "probe": "node --no-warnings scripts/capacity-probe.mjs"
   },
   "dependencies": {
     "cors": "^2.8.5",

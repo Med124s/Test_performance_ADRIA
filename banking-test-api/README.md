@@ -26,8 +26,11 @@ La latence est simulée : 100 à 300 ms, et 400 à 900 ms pour le virement inter
 | `ERROR_RATE` | Taux total d'erreurs aléatoires, réparti 5/7 en 409 et 2/7 en 500 | `0.07` |
 | `CONFLICT_RATE` | Taux de 409 seul (prioritaire) | 5 % |
 | `SERVER_ERROR_RATE` | Taux de 500 seul (prioritaire) | 2 % |
+| `ERROR_RATE_READS` | `1` : mêmes taux aussi sur les lectures `GET /api/account/balance` et `GET /api/agent/history`, après l'authentification (un 401 reste déterministe) | désactivé |
 
 Une valeur s'écrit `0.07`, `7` ou `7%`. Le taux appliqué est affiché au démarrage.
+
+`ERROR_RATE_READS` sert à l'essai de référence R6 du mode stress : un bruit d'erreurs sur une route lue, sans créer de données de démo. Désactivé, les lectures répondent exactement comme avant. Activé, les erreurs envoyées sont comptées dans `/metrics` (`banking_simulated_read_errors_total`, par route et par statut) et le message d'erreur cite `ERROR_RATE_READS`.
 
 ```powershell
 # Démo sans aucune erreur aléatoire
@@ -36,31 +39,66 @@ $env:ERROR_RATE = '0'; npm start
 # Démo avec plus d'erreurs (20 %)
 $env:ERROR_RATE = '20'; npm start
 
+# Essai R6 : capacité 50 req/s, 7 % d'erreurs aussi sur les lectures
+$env:CAPACITY_RPS = '50'; $env:ERROR_RATE = '7'; $env:ERROR_RATE_READS = '1'; npm start
+
 # Revenir au comportement par défaut
-Remove-Item Env:ERROR_RATE; npm start
+Remove-Item Env:ERROR_RATE, Env:ERROR_RATE_READS, Env:CAPACITY_RPS -ErrorAction SilentlyContinue; npm start
 ```
 
 Les erreurs 400 (validation) et 401 (authentification) ne sont pas concernées : elles restent déterministes.
 
 ### Capacité simulée (démo du mode stress)
 
-Sans réglage, cette API tient bien plus que les plafonds de LoadPilot : un test en mode « Point de rupture » se termine alors par « Aucune rupture ». Pour montrer une rupture, fixez une capacité :
+Sans réglage, cette API tient bien plus que les plafonds de LoadPilot : un test en mode « Point de rupture » se termine alors par « Aucune rupture ». Pour montrer une limite, choisissez un modèle de capacité. Ce sont des cibles témoins : LoadPilot ne lit jamais ces variables, il doit retrouver la limite par ses seules mesures HTTP.
 
 | Variable | Rôle | Défaut |
 |---|---|---|
-| `CAPACITY_RPS` | Requêtes par seconde tenues sans ralentir. Au-delà, chaque requête attend 200 ms de plus par tranche de 10 % de dépassement (+1 s à 150 %) ; au-delà du double, réponse `503` immédiate | non défini = désactivée |
+| `CAPACITY_MODEL` | Comportement au-delà de la capacité (voir le tableau suivant) | `delay` si `CAPACITY_RPS` est défini, sinon désactivée |
+| `CAPACITY_RPS` | Modèles `delay`, `errors`, `ratelimit` : requêtes par seconde tenues sans effet | non défini = désactivée |
+| `MAX_CONCURRENCY` | Modèle `queue` : requêtes traitées en même temps (entier ≥ 1) | obligatoire pour `queue` |
+| `MAX_QUEUE` | Modèle `queue` : places d'attente (entier ≥ 0 ; 0 = `503` dès que tout est occupé) | 100 |
 
-`/health`, `/metrics` et les routes de remise à zéro ne sont jamais concernés. La capacité appliquée est affichée au démarrage.
+| Modèle | Au-delà de la capacité | Ce qu'il permet de vérifier |
+|---|---|---|
+| `delay` | Chaque requête attend 200 ms de plus par tranche de 10 % de dépassement (+1 s à 150 %) ; au-delà du double, `503` immédiate | Une application qui ralentit sans erreur (comportement historique) |
+| `errors` | `500` immédiate pour les requêtes en trop, sans ralentir les autres | Une application qui échoue vite : la latence ne bouge pas, le débit réussi plafonne |
+| `ratelimit` | `429` immédiate avec `Retry-After: 1` pour les requêtes en trop | Une limitation de débit, à distinguer d'une saturation |
+| `queue` | `MAX_CONCURRENCY` traitements simultanés, les autres attendent dans l'ordre d'arrivée, `503` quand la file est pleine | Une vraie saturation : la capacité n'est pas réglée, elle découle de `MAX_CONCURRENCY` / latence moyenne (20 / 0,2 s ≈ 100 req/s sur `/api/account/balance`) |
+
+Pour `errors` et `ratelimit`, la capacité porte sur les requêtes **acceptées** dans la dernière seconde : le débit des réponses réussies plafonne exactement à `CAPACITY_RPS`. Un modèle inconnu est ignoré, et un modèle sans sa variable obligatoire désactive la simulation, avec un avertissement au démarrage. `/health`, `/metrics` et les routes de remise à zéro ne sont jamais concernés. Le modèle appliqué est affiché au démarrage.
 
 ```powershell
 # Démo du point de rupture : capacité de 50 req/s, sans erreur aléatoire
 $env:CAPACITY_RPS = '50'; $env:ERROR_RATE = '0'; npm start
 
+# Vraie saturation : 20 traitements simultanés, file de 100 places
+$env:CAPACITY_MODEL = 'queue'; $env:MAX_CONCURRENCY = '20'; $env:ERROR_RATE = '0'; npm start
+
+# Échecs rapides (500) au-delà de 60 req/s
+$env:CAPACITY_MODEL = 'errors'; $env:CAPACITY_RPS = '60'; $env:ERROR_RATE = '0'; npm start
+
 # Revenir au comportement par défaut
-Remove-Item Env:CAPACITY_RPS; Remove-Item Env:ERROR_RATE; npm start
+Remove-Item Env:CAPACITY_MODEL, Env:CAPACITY_RPS, Env:MAX_CONCURRENCY, Env:MAX_QUEUE, Env:ERROR_RATE -ErrorAction SilentlyContinue; npm start
 ```
 
-Avec 50 req/s et un scénario d'une étape en lecture, LoadPilot a détecté la rupture vers 63 req/s offertes, environ 2 minutes après le lancement (guide : `docs/demo/GUIDE_DEMO_STRESS.md`).
+Avec `delay` à 50 req/s et un scénario d'une étape en lecture, LoadPilot a détecté la rupture vers 63 req/s offertes, environ 2 minutes après le lancement (guide : `docs/demo/GUIDE_DEMO_STRESS.md`).
+
+#### Sonde de capacité (vérité terrain)
+
+`npm run probe` mesure une cible témoin **hors de LoadPilot**, par paliers tenus et en boucle ouverte (les requêtes partent à rythme fixe, sans limite d'utilisateurs). Elle sert à savoir ce que LoadPilot devrait retrouver ; LoadPilot ne lit jamais ses résultats.
+
+```powershell
+npm run probe -- --url http://localhost:8888/api/account/balance --header "Authorization: Bearer TEST-TOKEN-123" --rates 2,60,90,100,110 --seconds 10 [--settle 3] [--pause 4] [--timeout 10000] [--json resultats.json]
+```
+
+Par palier : débit envoyé, débit réussi, P50/P95/P99, requêtes en vol au plus, statuts. Un avertissement signale un palier où la sonde elle-même n'a pas tenu le rythme. Les mesures de référence sont dans `docs/conception/REFERENCES_POINT_DE_RUPTURE_V2.md`.
+
+#### Tests
+
+```powershell
+npm test   # modèles de capacité et erreurs sur les lectures : configuration, décisions, serveur HTTP local
+```
 
 ### Protection CSRF simulée (démo de la protection CSRF de LoadPilot)
 
