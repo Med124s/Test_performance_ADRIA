@@ -4,7 +4,7 @@ import { SessionNotice, sessionNoticeText } from './SessionNotice'
 import reportSource from '../ExecutionReport.tsx?raw'
 import detailSource from '../ExecutionDetail.tsx?raw'
 
-describe('Mode Session : mention dans le détail et le rapport', () => {
+describe('Mode Session : mention dans le rapport', () => {
   it('connexions, échecs et reconnexions, même texte que le PDF', () => {
     expect(sessionNoticeText({ logins: 26, failures: 1, renewals: 3 }, false))
       .toBe('Mode Session : 26 requêtes de connexion, dont 1 connexion échouée ; 3 reconnexions après une session expirée. '
@@ -26,8 +26,8 @@ describe('Mode Session : mention dans le détail et le rapport', () => {
     expect(screen.getByTestId('session-notice')).toHaveClass('warning')
   })
 
-  it('affichée dans le détail et le rapport d’exécution', () => {
-    expect(detailSource).toContain("<SessionNotice session={execution.session} stress={execution.loadMode === 'STRESS'} />")
+  it('affichée dans le rapport d’exécution, pas sur la page Détail', () => {
+    expect(detailSource).not.toContain('<SessionNotice')
     expect(reportSource).toContain('<SessionNotice session={report.session} stress={!!report.stress} />')
   })
 })

@@ -94,7 +94,7 @@ Aucune étape de connexion et aucun en-tête `Authorization` : l'application s'e
 
 **Lancer le test.** Résultat attendu : **« Réussie »**, aucune requête refusée.
 
-Dans le **détail de l'exécution**, le **rapport** et le **PDF**, sous les indicateurs :
+Dans le **rapport** et le **PDF** de l'exécution, sous les indicateurs (pas sur la page Détail) :
 
 > Jeton de l'application : 4 demandes de jeton ; 3 jetons renouvelés avant expiration. Ces requêtes ne comptent pas dans les résultats.
 

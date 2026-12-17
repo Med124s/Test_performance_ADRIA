@@ -4,7 +4,7 @@ import { AuthTokenNotice, authTokenNoticeText } from './AuthTokenNotice'
 import reportSource from '../ExecutionReport.tsx?raw'
 import detailSource from '../ExecutionDetail.tsx?raw'
 
-describe('Jeton de l’application : mention dans le détail et le rapport', () => {
+describe('Jeton de l’application : mention dans le rapport', () => {
   it('demandes, échecs et renouvellements, même texte que le PDF', () => {
     expect(authTokenNoticeText({ requests: 7, failures: 1, earlyRenewals: 4, renewals: 1 }, false))
       .toBe("Jeton de l'application : 7 demandes de jeton, dont 1 échouée ; 4 jetons renouvelés avant expiration ; "
@@ -26,8 +26,8 @@ describe('Jeton de l’application : mention dans le détail et le rapport', () 
     expect(screen.getByTestId('auth-token-notice')).toHaveClass('warning')
   })
 
-  it('affichée dans le détail et le rapport d’exécution', () => {
-    expect(detailSource).toContain("<AuthTokenNotice token={execution.authToken} stress={execution.loadMode === 'STRESS'} />")
+  it('affichée dans le rapport d’exécution, pas sur la page Détail', () => {
+    expect(detailSource).not.toContain('<AuthTokenNotice')
     expect(reportSource).toContain('<AuthTokenNotice token={report.authToken} stress={!!report.stress} />')
   })
 })

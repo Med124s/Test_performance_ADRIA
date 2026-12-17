@@ -4,7 +4,7 @@ import { CsrfNotice, csrfNoticeText } from './CsrfNotice'
 import reportSource from '../ExecutionReport.tsx?raw'
 import detailSource from '../ExecutionDetail.tsx?raw'
 
-describe('Protection CSRF : mention dans le détail et le rapport', () => {
+describe('Protection CSRF : mention dans le rapport', () => {
   it('requêtes ajoutées par LoadPilot, sans jeton, renouvelées après un 403', () => {
     expect(csrfNoticeText({ fetches: 15, failures: 0, renewals: 0 }, false))
       .toBe('Protection CSRF : 15 requêtes de récupération du jeton. Ces requêtes ne comptent pas dans les résultats.')
@@ -31,8 +31,8 @@ describe('Protection CSRF : mention dans le détail et le rapport', () => {
     expect(screen.getByTestId('csrf-notice')).toHaveClass('warning')
   })
 
-  it('affichée dans le détail et le rapport d’exécution', () => {
-    expect(detailSource).toContain("<CsrfNotice csrf={execution.csrf} stress={execution.loadMode === 'STRESS'} />")
+  it('affichée dans le rapport d’exécution, pas sur la page Détail', () => {
+    expect(detailSource).not.toContain('<CsrfNotice')
     expect(reportSource).toContain('<CsrfNotice csrf={report.csrf} stress={!!report.stress} />')
   })
 })

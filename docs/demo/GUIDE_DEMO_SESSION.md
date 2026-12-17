@@ -99,7 +99,7 @@ Aucune étape de connexion : c'est l'application qui s'en charge.
 
 **Lancer le test.** Résultat attendu : **« Réussie »**, 18 requêtes, toutes réussies.
 
-Dans le **détail de l'exécution** et le **rapport**, sous les indicateurs :
+Dans le **rapport** de l'exécution, sous les indicateurs (pas sur la page Détail) :
 
 > Mode Session : 4 requêtes de connexion. Ces requêtes ne comptent pas dans les résultats.
 
