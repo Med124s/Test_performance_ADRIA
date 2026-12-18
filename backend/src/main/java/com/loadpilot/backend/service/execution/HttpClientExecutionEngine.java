@@ -169,6 +169,11 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
         PacingGate pacingGate = stress != null ? PacingGate.adjustable(StressSettings.BASELINE_RPS)
                 : loadSpec.targetRps() != null ? new PacingGate(loadSpec.targetRps()) : null;
         LiveStats live = handle.startLiveStats(steps);
+        // Requetes annexes (jeton de l'application, CSRF, connexions Session) comptees a part, par seconde (mesures V2) ;
+        // coupees par l'annulation sans reponse : ni terminees ni en echec, comme les requetes metier.
+        sharedAuth.measureIn(live, handle::isCancelled);
+        if (csrf != null) csrf.measureIn(live, handle::isCancelled);
+        if (session != null) session.measureIn(live, handle::isCancelled);
 
         // Resultats de chaque utilisateur virtuel, recuperables meme apres une annulation ; en mode stress,
         // des utilisateurs virtuels s'ajoutent pendant le test.
@@ -344,6 +349,7 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
             // Jeton CSRF obtenu avec l'ancienne connexion : recupere de nouveau.
             if (csrf != null) csrf.afterLogin(variables);
             attempt = csrf != null ? csrf.attempt(used.generation()) : null;
+            retryTriggered(handle);
             outcome = executeStep(client, step, stepNumber, applicationBaseUrl, fresh.resolved(), attempt, login, variables, sources,
                     virtualUser, iteration, recorder, retryAfter);
         }
@@ -353,6 +359,7 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
             // Jeton CSRF lie a l'ancienne session : recupere de nouveau.
             if (csrf != null) csrf.afterLogin(variables);
             attempt = csrf != null ? csrf.attempt(used.generation()) : null;
+            retryTriggered(handle);
             outcome = executeStep(client, step, stepNumber, applicationBaseUrl, used.resolved(), attempt, login, variables, sources,
                     virtualUser, iteration, recorder, retryAfter);
         }
@@ -360,6 +367,7 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
                 && !Thread.currentThread().isInterrupted()) {
             csrf.renewAfter(attempt.sent(), variables);
             attempt = csrf.attempt(used.generation());
+            retryTriggered(handle);
             outcome = executeStep(client, step, stepNumber, applicationBaseUrl, used.resolved(), attempt, login, variables, sources,
                     virtualUser, iteration, recorder, retryAfter);
             if (!outcome.success() && Integer.valueOf(403).equals(outcome.httpStatus())) {
@@ -367,6 +375,12 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
             }
         }
         return outcome;
+    }
+
+    /** Nouvel essai de l'etape dans le meme creneau, declenche par une reponse : compte a part (mesures V2). */
+    private static void retryTriggered(RunningExecutionHandle handle) {
+        LiveStats live = handle.liveStats();
+        if (live != null) live.retryTriggered();
     }
 
     /** Mode Session : reponse ramenee a la page de connexion, ou 401 de l'application (meme origine). */
@@ -515,8 +529,9 @@ public class HttpClientExecutionEngine implements ExecutionEngine {
             return detailOn ? detail.attach(outcome, url, sentHeaders(request, built), built.body(), null, null, null, null) : outcome;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            // Categorie lue seulement par les mesures V2 : la requete a pu partir, elle n'est pas "non envoyee".
             return new StepOutcome(step.stepId(), null, elapsedMs(startedAt), false, "Execution interrompue.", Instant.now(),
-                    virtualUser, iteration, requestUrl);
+                    virtualUser, iteration, requestUrl, null, com.loadpilot.backend.service.http.NetworkErrors.INTERRUPTED);
         } catch (IllegalArgumentException e) {
             StepOutcome outcome = new StepOutcome(step.stepId(), null, 0, false, "URL invalide : " + e.getClass().getSimpleName(),
                     Instant.now(), virtualUser, iteration, requestUrl);

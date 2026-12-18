@@ -1,17 +1,47 @@
 package com.loadpilot.backend.service.monitoring;
 
-/** Mesures de LoadPilot pendant une execution : derniere lecture, CPU maximal et saturation. */
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Mesures de LoadPilot pendant une execution : derniere lecture, CPU maximal et saturation. Mesures V2, sans effet sur
+ * la V1 : CPU maximal de la machine, temps en GC maximal et historique des lectures datees.
+ */
 public final class InjectorTrack {
 
-    /** Une lecture : CPU en % de la machine entiere (null si indisponible), memoire en Mo. */
-    public record Sample(Double processCpuPercent, Double machineCpuPercent, long heapUsedMb, long heapMaxMb, int platformThreads) {
+    /**
+     * Une lecture : CPU en % de la machine entiere (null si indisponible), memoire en Mo ; temps passe en pause GC depuis
+     * la lecture precedente (ms) et sa part de l'intervalle (%), null si non mesure.
+     */
+    public record Sample(Double processCpuPercent, Double machineCpuPercent, long heapUsedMb, long heapMaxMb, int platformThreads,
+            Long gcMillis, Double gcPercent) {
+
+        public Sample(Double processCpuPercent, Double machineCpuPercent, long heapUsedMb, long heapMaxMb, int platformThreads) {
+            this(processCpuPercent, machineCpuPercent, heapUsedMb, heapMaxMb, platformThreads, null, null);
+        }
+
+        /** La meme lecture avec le temps en GC de l'intervalle. */
+        public Sample withGc(Long gcMillis, Double gcPercent) {
+            return new Sample(processCpuPercent, machineCpuPercent, heapUsedMb, heapMaxMb, platformThreads, gcMillis, gcPercent);
+        }
     }
+
+    /** Lecture datee (System.nanoTime()). */
+    public record Reading(long atNanos, Sample sample) {
+    }
+
+    /** Lectures gardees : une heure a une lecture toutes les 2 s (mode stress). */
+    static final int MAX_READINGS = 1800;
 
     private final double cpuWarningPercent;
     private Sample latest;
     private Double cpuMaxPercent;
     private int samples;
     private int overloadedSamples;
+    private Double machineCpuMaxPercent;
+    private Double gcMaxPercent;
+    private final ArrayDeque<Reading> readings = new ArrayDeque<>();
 
     public InjectorTrack(double cpuWarningPercent) {
         this.cpuWarningPercent = cpuWarningPercent;
@@ -29,6 +59,15 @@ public final class InjectorTrack {
     public synchronized void add(Sample sample, long atNanos) {
         latest = sample;
         samples++;
+        readings.addLast(new Reading(atNanos, sample));
+        if (readings.size() > MAX_READINGS) readings.removeFirst();
+        if (sample.machineCpuPercent() != null) {
+            machineCpuMaxPercent = machineCpuMaxPercent == null ? sample.machineCpuPercent()
+                    : Math.max(machineCpuMaxPercent, sample.machineCpuPercent());
+        }
+        if (sample.gcPercent() != null) {
+            gcMaxPercent = gcMaxPercent == null ? sample.gcPercent() : Math.max(gcMaxPercent, sample.gcPercent());
+        }
         Double cpu = sample.processCpuPercent();
         if (cpu != null) {
             cpuMaxPercent = cpuMaxPercent == null ? cpu : Math.max(cpuMaxPercent, cpu);
@@ -58,6 +97,25 @@ public final class InjectorTrack {
 
     public synchronized Double cpuMaxPercent() {
         return cpuMaxPercent;
+    }
+
+    /** CPU maximal de la machine entiere pendant ce test (null si jamais lu). */
+    public synchronized Double machineCpuMaxPercent() {
+        return machineCpuMaxPercent;
+    }
+
+    /** Plus grande part d'un intervalle passee en pause GC pendant ce test (null si jamais mesuree). */
+    public synchronized Double gcMaxPercent() {
+        return gcMaxPercent;
+    }
+
+    /** Lectures faites a partir de "fromNanos" (System.nanoTime()), dans l'ordre ; les MAX_READINGS dernieres seulement. */
+    public synchronized List<Reading> readingsSince(long fromNanos) {
+        List<Reading> since = new ArrayList<>();
+        for (Reading r : readings) {
+            if (r.atNanos() >= fromNanos) since.add(r);
+        }
+        return since;
     }
 
     /** Le CPU de LoadPilot a-t-il atteint le seuil au moins une fois pendant ce test ? */

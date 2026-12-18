@@ -24,7 +24,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /**
@@ -84,6 +86,10 @@ public final class SessionLogin {
     private final AtomicLong logins = new AtomicLong();
     private final AtomicLong failures = new AtomicLong();
     private final AtomicLong renewals = new AtomicLong();
+    /** Compteurs par seconde de l'execution (mesures V2) ; null avant le demarrage des VUs (connexion d'essai). */
+    private volatile LiveStats live;
+    /** Execution annulee (mesures V2). */
+    private volatile BooleanSupplier cancelled = () -> false;
 
     SessionLogin(ApplicationAuthConfig config, String applicationBaseUrl, NetworkProfile network, ObjectMapper objectMapper,
             ProxyAuthorization proxyAuthorization, long timeoutSeconds, long retryCooldownNanos, CsrfProtection csrf) {
@@ -123,6 +129,15 @@ public final class SessionLogin {
 
     Counters counters() {
         return new Counters(logins.get(), failures.get(), renewals.get());
+    }
+
+    /**
+     * Connexions lancees a partir de maintenant comptees aussi par seconde dans "stats" (requetes annexes, D15) ; une
+     * connexion coupee par l'annulation ("cancelled") sans reponse n'y est ni terminee ni en echec.
+     */
+    void measureIn(LiveStats stats, BooleanSupplier cancelled) {
+        this.cancelled = cancelled;
+        this.live = stats;
     }
 
     boolean reloginEachIteration() {
@@ -168,6 +183,19 @@ public final class SessionLogin {
             csrfToken = fetch.token();
         }
         logins.incrementAndGet();
+        LiveStats stats = live;
+        if (stats != null) stats.auxiliaryLaunched(AuxiliaryKind.SESSION_LOGIN);
+        long launchedAt = System.nanoTime();
+        Attempt attempt = send(client, loginUrl, path, body, csrfToken, cookies);
+        // Coupee par l'annulation, sans reponse : ni terminee ni en echec, comme la requete metier (VirtualUserLoop).
+        if (stats != null && !(attempt.httpStatus() == null && cancelled.getAsBoolean())) {
+            stats.auxiliaryCompleted(AuxiliaryKind.SESSION_LOGIN, attempt.ok(), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - launchedAt));
+        }
+        return attempt;
+    }
+
+    /** Requete de connexion, puis lecture de son resultat (voir login). */
+    private Attempt send(HttpClient client, String loginUrl, String path, Body body, String csrfToken, VirtualUserCookieJar cookies) {
         HttpResponse<Void> response;
         try {
             URI uri = URI.create(loginUrl);

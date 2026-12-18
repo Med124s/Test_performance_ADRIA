@@ -19,8 +19,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
 /**
@@ -66,6 +68,10 @@ public final class CsrfProtection {
     private final AtomicLong fetches = new AtomicLong();
     private final AtomicLong failures = new AtomicLong();
     private final AtomicLong renewals = new AtomicLong();
+    /** Compteurs par seconde de l'execution (mesures V2) ; null hors execution (test de connexion). */
+    private volatile LiveStats live;
+    /** Execution annulee (mesures V2). */
+    private volatile BooleanSupplier cancelled = () -> false;
     // Portee partagee : jeton en vigueur et dernier echec (rendu tel quel pendant la pause).
     private final ReentrantLock sharedLock = new ReentrantLock();
     private volatile SharedToken shared;
@@ -115,6 +121,15 @@ public final class CsrfProtection {
     /** Compteurs de l'execution (jeton deja en cookie : aucune requete de recuperation). */
     Counters counters() {
         return new Counters(fetches.get(), failures.get(), renewals.get());
+    }
+
+    /**
+     * Recuperations lancees a partir de maintenant comptees aussi par seconde dans "stats" (requetes annexes, D15) ; une
+     * recuperation coupee par l'annulation ("cancelled") sans reponse n'y est ni terminee ni en echec.
+     */
+    void measureIn(LiveStats stats, BooleanSupplier cancelled) {
+        this.cancelled = cancelled;
+        this.live = stats;
     }
 
     private boolean shared() {
@@ -272,6 +287,19 @@ public final class CsrfProtection {
             if (already != null) return new Fetch(already, null, null);
         }
         fetches.incrementAndGet();
+        LiveStats stats = live;
+        if (stats != null) stats.auxiliaryLaunched(AuxiliaryKind.CSRF_TOKEN);
+        long launchedAt = System.nanoTime();
+        Fetch fetch = send(client, cookies, fetchUrl, path, auth, network);
+        // Coupee par l'annulation, sans reponse : ni terminee ni en echec, comme la requete metier (VirtualUserLoop).
+        if (stats != null && !(fetch.httpStatus() == null && cancelled.getAsBoolean())) {
+            stats.auxiliaryCompleted(AuxiliaryKind.CSRF_TOKEN, fetch.ok(), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - launchedAt));
+        }
+        return fetch;
+    }
+
+    /** Requete de recuperation, puis lecture du jeton (voir fetch). */
+    private Fetch send(HttpClient client, CookieHandler cookies, String fetchUrl, String path, ResolvedAuth auth, NetworkProfile network) {
         HttpResponse<String> response;
         try {
             URI uri = URI.create(fetchUrl);

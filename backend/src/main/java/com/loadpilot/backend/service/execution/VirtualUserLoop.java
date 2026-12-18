@@ -78,16 +78,26 @@ final class VirtualUserLoop {
             variables.startIteration(shared.sources().rowFor(virtualUser));
             cookies.clear();
             retryAfter.reset();
+            // Etape rejouee apres un 429 respecte : creneau compte a part des nouvelles operations (V2).
+            boolean throttleReplay = false;
             for (int stepIndex = 0; stepIndex < steps.size(); stepIndex++) {
                 StepExecutionSpec step = steps.get(stepIndex);
                 if (handle.isCancelled()) break;
-                // Debit cible commun a toute l'execution.
-                if (pacingGate != null && !pacingGate.acquire()) break;
+                // Debit cible commun a toute l'execution ; retard du depart sur son creneau mesure (V2).
+                if (pacingGate != null && !pacingGate.acquire(live == null ? null : live::paceTaken)) break;
                 if (!handle.awaitIfPaused()) break;
 
+                if (live != null) {
+                    if (throttleReplay) live.throttleReplayLaunched();
+                    else live.requestLaunched();
+                }
+                throttleReplay = false;
                 StepOutcome outcome = shared.sender().send(clients, step, stepIndex + 1, variables, virtualUser, iteration, retryAfter);
                 // Requete coupee par l'annulation : ni resultat ni echec.
-                if (handle.isCancelled() && outcome.httpStatus() == null) break;
+                if (handle.isCancelled() && outcome.httpStatus() == null) {
+                    if (live != null) live.requestDropped();
+                    break;
+                }
                 results.accept(outcome);
                 boolean throttled = retryAfter.throttled(outcome);
                 if (live != null) live.record(stepIndex, outcome, throttled);
@@ -97,6 +107,7 @@ final class VirtualUserLoop {
                     if (deadline != null) waitMs = Math.min(waitMs, deadline.remainingMs());
                     if (!handle.sleepActive(waitMs) || handle.isCancelled()) break;
                     if (deadline != null && deadline.reached()) break;
+                    throttleReplay = true;
                     stepIndex--;
                     continue;
                 }

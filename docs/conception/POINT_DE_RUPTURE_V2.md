@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Statut** | Plan validé ; phase P0 réalisée, P1 en attente de validation |
+| **Statut** | Plan validé ; phase P0 réalisée, P1 réalisée, revue terminée |
 | **Objet** | Découvrir automatiquement la capacité réelle d'une application cible, sans connaître ses limites : capacité maximale soutenable, dégradation, saturation, défaillance |
 | **Point de départ** | Audit du mode actuel (V1) : mécanique solide mais un seul point (dégradation franche), arrêt immédiat, erreurs 500 ignorées, pas d'affinage |
 | **Références chiffrées** | [REFERENCES_POINT_DE_RUPTURE_V2.md](REFERENCES_POINT_DE_RUPTURE_V2.md) (vérité terrain des cibles témoins, essais V1) |
@@ -284,9 +284,9 @@ WARMUP ─► BASELINE ─► RAMP ──(dégradation)──► RAMP_SLOW (vite
 | Fichier | Changement | Phase |
 |---|---|---|
 | `service/execution/LiveStats.java` | envoyées, auxiliaires par type (envoyées, échecs, P95, à la seconde), VUs créés, classes, P99, en vol, retard de réveil ; `Window` enrichi en gardant ses constructeurs | P1 |
-| `service/execution/LatencyHistogram.java` | résolution 1,15 → 1,05 | P1 |
+| `service/execution/LatencyHistogram.java` | classes de 5 % (`FINE`) **en plus** des classes de 15 % de la V1, inchangées | P1 |
 | `service/execution/PacingGate.java` | retard de réveil | P1 |
-| `service/execution/VirtualUserLoop.java` | `live.requestSent()` avant l'envoi | P1 |
+| `service/execution/VirtualUserLoop.java` | `live.requestLaunched()` avant la remise de l'étape au client HTTP | P1 |
 | `SessionLogin`, `CsrfProtection`, `RenewableApplicationAuth` | signalent chaque requête auxiliaire à `LiveStats` | P1 |
 | `service/monitoring/InjectorMonitor.java`, `InjectorTrack.java` | CPU machine, temps GC | P1 / P4 |
 | `service/execution/BreakpointWatcher.java` | aiguillage V1 / V2 ; observation en V1 | P3 / P5 |
@@ -304,8 +304,8 @@ WARMUP ─► BASELINE ─► RAMP ──(dégradation)──► RAMP_SLOW (vite
 
 | Classe | Rôle | Phase |
 |---|---|---|
-| `ResultClass` | classes du §3.2, déduites du résultat et de l'étape | P1 |
-| `AuxiliaryKind` | SESSION_LOGIN, CSRF_TOKEN, AUTH_TOKEN | P1 |
+| `FailureKind` (P1, à la place de `ResultClass`) | nature d'un échec, déduite du `StepOutcome` (voir « P1 en détail ») | P1 |
+| `AuxiliaryKind` | SESSION_LOGIN, CSRF_TOKEN, APPLICATION_TOKEN | P1 |
 | `WindowMetrics`, `WindowSampler` | fenêtre complète | P2 |
 | `StressWindowRecorder` + entité / repository `StressWindow` | écriture par lots | P2 |
 | `BaselineProfile` | référence | P3 |
@@ -393,7 +393,7 @@ Chaque phase : suite de tests verte (backend `mvn -o test` poste éveillé, fron
 | # | Phase | Contenu | Dépend de | Taille | État |
 |---|---|---|---|---|---|
 | **P0** | Préparation | Décisions intégrées (ce document) ; modèles témoins `errors`, `ratelimit`, `queue`, erreurs sur les lectures + tests ; sonde de vérité terrain ; mesures de référence ; essais V1 R1-R8 | — | S | **réalisée** (17/12/2026) : R1 refait (+10), R6 redéfini (`ERROR_RATE_READS`, D16) et refait, D15 intégrée (§3.4) |
-| **P1** | Mesures | `ResultClass`, `AuxiliaryKind`, compteurs (envoyées, auxiliaires et leurs échecs par type, VUs créés, classes, en vol ; D15), P99, histogramme 5 %, retard de réveil, CPU machine, GC — **aucun changement de comportement** | P0 | M | |
+| **P1** | Mesures | `FailureKind`, `AuxiliaryKind`, compteurs (lancées, auxiliaires et leurs échecs par type, VUs créés, classes, en cours ; D15), P99, histogramme 5 %, retard de réveil, CPU machine, GC — **aucun changement de comportement** | P0 | M | |
 | **P2** | Historique des fenêtres | `WindowMetrics`, `WindowSampler`, `StressWindowRecorder`, migration 052, endpoint, `ReportSnapshot` ; enregistré **aussi pour la V1** | P1 | M | |
 | **P3** | **Observation seule** (précision E) | `BaselineProfile`, `ThroughputTrend`, `ProportionTest`, détecteurs, `CapacityAnalyzer`, points `OBSERVED` (migration 053) ; la V1 décide seule | P2 | L | |
 | **P4** | Santé de LoadPilot | `LoadPilotHealth`, fenêtres « limitées par LoadPilot » | P1 (parallèle à P3) | S | |
@@ -402,6 +402,53 @@ Chaque phase : suite de tests verte (backend `mvn -o test` poste éveillé, fron
 | **P7** | Rapport, PDF, série, comparaison | `CapacityResultCard`, fenêtres, repères, PDF, CSV, consolidation sur la capacité soutenable | P5 | M | |
 | **P8** | Affinage | `RefinementPlanner`, PLATEAUS, option du scénario | P5 (P7 pour l'affichage) | M | |
 | **P9** | Documentation et démo | CLAUDE.md, README, guides, démo `queue` | toutes | S | |
+
+### P1 en détail : mesures seules (réalisée le 17/12/2026, revue terminée le 18/12/2026)
+
+Mesures par seconde dans `LiveStats`, lues par fenêtre dans `Window.measures()` (composant ajouté, constructeurs existants conservés). Aucune n'est lue par `BreakpointDetector`, `BreakpointWatcher`, `StressRamp` ni le frein automatique.
+
+| Mesure | Où elle est prise |
+|---|---|
+| Nouvelles opérations métier lancées (`launched`) | `VirtualUserLoop`, créneau pris et étape remise au `StepSender` (pas la consigne) |
+| Rejeux après un 429 respecté (`throttleReplays`) | `VirtualUserLoop`, nouveau créneau pris pour la même étape, hors `launched` |
+| En cours (`inFlight`, maximum et dernière valeur de la seconde) | lancées − terminées, à chaque prise de créneau et chaque résultat |
+| Réussites et échecs par `FailureKind` | `LiveStats.record`, à partir du `StepOutcome` |
+| Indices de réception : tentatives terminées, réponses HTTP, non reçues (certain), indéterminées | `Measures.businessReceptionEvidence()`, déduits des natures d'échec et des nouveaux essais |
+| P50, P95, P99 à 5 % et nombre de réponses qui les fondent (`latencySamples`) | histogramme `LatencyHistogram.FINE` (274 classes) |
+| Nouveaux essais dans le même créneau (`retries`) | après un 401 (jeton renouvelé), une session expirée ou un 403 CSRF |
+| Requêtes annexes par type : lancées, terminées (hors coupées par l'annulation sans réponse), échecs, temps moyen et maximal | `SessionLogin`, `CsrfProtection`, `RenewableApplicationAuth` (`measureIn`), à partir du démarrage des VUs |
+| VUs créés | `LiveStats.virtualUserStarted` |
+| Retard des départs : réveil après attente (P95, maximum, µs), départs arrivés après leur créneau | `PacingGate.acquire(Lateness)` |
+| CPU machine maximal, temps en pause GC par intervalle, lectures datées | `InjectorMonitor`, `InjectorTrack` |
+
+Écarts avec le plan initial, faits pour que la V1 reste strictement identique :
+
+- **Histogramme à 5 % ajouté, pas substitué** : la V1 compare le P95 de ses fenêtres (classes de 15 %) à la référence ; changer ses classes aurait déplacé ses points (942 ms deviendrait une autre borne). Mémoire : 274 × 4 octets × 301 secondes ≈ 330 Ko par exécution pour l'histogramme fin, alloué à la demande ; avec les autres mesures par seconde, ≈ 520 Ko au plus.
+- **`FailureKind` au lieu de `ResultClass`** : HTTP_4XX, HTTP_5XX, RATE_LIMITED, UNAVAILABLE, TIMEOUT, CONNECTION_REFUSED, DNS, TLS, NETWORK_OTHER, ASSERTION, INTERRUPTED et **NOT_SENT** (échec avant que la requête soit confiée au client HTTP : variable introuvable, connexion du VU ou jeton CSRF non obtenus), sans quoi ces échecs passeraient pour des erreurs réseau. DNS et TLS sont séparés de NETWORK_OTHER (connexion coupée…) d'après le type de l'exception (`NetworkErrors.kind`, inchangé) ; INTERRUPTED (envoi interrompu côté LoadPilot, hors annulation) n'est pas technique et n'est plus confondu avec NOT_SENT. Une réponse attendue par l'étape reste une réussite (précision B). Non distingués à partir du seul `StepOutcome` : `AUTH` (401 / 403, dans HTTP_4XX) et `SLOW_STEP` (temps maximal de l'étape, dans ASSERTION) ; à reprendre en P3 si D12 l'exige.
+- **Première lecture de l'injecteur inchangée** : sans temps en GC (référence prise juste après), pour ne pas la retarder.
+
+**Signification et limites des compteurs** (vus de LoadPilot seulement : aucune mesure n'est prise côté cible). Vocabulaire : *lancée* = confiée à l'appel du client HTTP (ou, pour une étape, remise au `StepSender`), *terminée* = son issue est connue ; aucun compteur n'atteste une écriture réseau, ni une réception par l'application.
+
+| Compteur | Ce qu'il compte | Ce qu'il ne dit pas |
+|---|---|---|
+| `launched` (`requestLaunched()`) | créneaux pris pour une nouvelle opération, étape remise au `StepSender` | pas un envoi réseau confirmé : connexion du VU, jeton CSRF ou variable manquante peuvent l'arrêter avant (NOT_SENT) |
+| `throttleReplays` (`throttleReplayLaunched()`) | rejeux d'une étape après un 429 respecté (nouveau créneau) | le 429 et le rejeu ont chacun leur résultat ; `launched + throttleReplays` = résultats + opérations coupées par l'annulation (`requestDropped()`), une fois plus rien en cours |
+| `inFlight()`, `inFlightMax`, `inFlightLast` | opérations lancées dont le résultat n'est pas encore connu | pas des requêtes « sur le réseau » : une étape qui attend la connexion de son VU y est comptée |
+| `retries` (`retryTriggered()`) | réponses (401, session expirée, 403 CSRF) suivies d'un nouvel essai dans le même créneau | le nouvel essai peut s'arrêter avant l'envoi ; seul le résultat final de l'étape est enregistré |
+| `businessReceptionEvidence().completedAttempts` | tentatives métier confiées au client HTTP et terminées : résultats hors NOT_SENT + `retries` | ni « envoyées sur le réseau » (un échec DNS en fait partie), ni « reçues par la cible » |
+| `…httpResponses` | réponse HTTP revenue (tous codes), dont les réponses suivies d'un nouvel essai | une réponse prouve seulement qu'un serveur HTTP a répondu : l'application, ou un intermédiaire (proxy, répartiteur, passerelle : 502 / 503 / 504, 429 d'un limiteur en frontal) ; elle ne garantit pas que l'application a reçu ni traité la requête |
+| `…notReceived` | non-réception certaine : nom non résolu (DNS), connexion refusée | une connexion TCP a pu exister (proxy) : c'est l'application qui n'a rien reçu |
+| `…indeterminate` | délai dépassé, connexion coupée, erreur TLS, envoi interrompu | reçue ou non : impossible à dire sans mesure côté cible |
+| `auxiliary(type).launched` / `.completed` / `.failures` | annexes lancées (juste avant l'appel HTTP), terminées, terminées en échec | `failures` mêle réponses refusées, jeton absent et erreurs réseau : leur réception n'est pas ventilée |
+| `completedAttemptsTotal()` | `completedAttempts` + requêtes annexes terminées | ni un nombre d'envois réseau, ni un nombre de requêtes reçues par la cible |
+
+**Annulation** : une étape coupée par l'annulation sans réponse n'a ni résultat ni échec (`requestDropped()`, V1 inchangée). Une requête annexe coupée de la même façon (connexion, jeton CSRF ou jeton de l'application sans réponse, annulation demandée) est désormais traitée pareil : lancée, mais ni terminée ni en échec. Une annexe ou une étape qui a reçu une réponse reste comptée, même pendant l'annulation. Les compteurs de l'exécution affichés dans le rapport (`session_login_failures`, `csrf_failures`, `auth_token_failures`) ne changent pas : la V1 y compte toujours une requête annexe coupée comme un échec.
+
+Limites connues : un délai de **connexion** dépassé (jamais reçue) et un délai de **réponse** dépassé (peut-être reçue) partagent la catégorie TIMEOUT de la V1 et restent donc « indéterminés » ; de même, une erreur TLS de poignée de main (jamais reçue) n'est pas séparée d'une erreur TLS après l'envoi. Le client HTTP du JDK peut renvoyer une seule fois, sans le signaler, une requête idempotente (GET) dont la connexion réutilisée a été fermée : une tentative peut donc représenter deux envois réseau. Les compteurs d'une seconde notent l'événement quand il a lieu : sur une fenêtre, prises de créneau et résultats ne s'égalent qu'une fois les opérations en cours terminées.
+
+**Précision de l'histogramme et confiance statistique** : les classes de 5 % bornent l'erreur de *mesure* (valeur rendue = borne haute de la classe, au plus 5 % au-dessus du temps réel). Elles ne disent rien de la confiance *statistique*, qui dépend du nombre de réponses : sous 20 réponses, P95 est la réponse la plus lente ; sous 100, P99 aussi. `latencySamples` (égal à `Window.responses()` de la V1) permet à P3 d'exiger un minimum avant de lire un percentile ; ce minimum n'est pas fixé en P1. Le P95 de la V1 (classes de 15 %) est inchangé.
+
+**Concurrence** : `LiveStatsConcurrencyTest` joue la même suite d'opérations sur 64 fils de plateforme, 500 fils virtuels, et avec des changements de seconde pendant les écritures, lecteurs concurrents compris ; chaque compteur doit égaler celui de la même suite jouée sur un seul fil. Seule exception, la dernière valeur « en cours » d'une seconde, approchée sous concurrence (seconde lue hors verrou).
 
 ### P3 en détail : observation seule (précision E)
 

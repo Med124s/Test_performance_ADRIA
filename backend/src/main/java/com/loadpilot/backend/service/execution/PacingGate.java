@@ -60,15 +60,32 @@ final class PacingGate {
         return missedSlots.sumThenReset();
     }
 
+    /**
+     * Retard d'un depart sur son creneau (mesure du mode stress V2, sans effet sur le rythme) : "slept" = le preneur a
+     * attendu son creneau, le retard est alors celui du reveil (LoadPilot en retard sur son propre rythme) ; sinon il est
+     * arrive apres son creneau (aucun utilisateur virtuel libre a temps, ou porte fixe en retard).
+     */
+    @FunctionalInterface
+    interface Lateness {
+        void taken(long lateNanos, boolean slept);
+    }
+
     /** Attend le creneau de cet appel ; false si interrompu (annulation). */
     boolean acquire() {
+        return acquire(null);
+    }
+
+    /** Comme acquire(), et signale a "lateness" (null = rien) le retard du depart sur le creneau prevu. */
+    boolean acquire(Lateness lateness) {
         long mySlot = adjustable ? takeSlot() : nextSlotNanos.getAndAdd(intervalNanos);
         long waitNanos = mySlot - nanoClock.getAsLong();
         if (waitNanos <= 0) {
+            if (lateness != null) lateness.taken(-waitNanos, false);
             return true;
         }
         try {
             TimeUnit.NANOSECONDS.sleep(waitNanos);
+            if (lateness != null) lateness.taken(Math.max(0, nanoClock.getAsLong() - mySlot), true);
             return true;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

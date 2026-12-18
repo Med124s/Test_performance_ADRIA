@@ -14,6 +14,11 @@ public final class NetworkErrors {
     /** Categories de kind() suivies par le mode stress. */
     public static final String TIMEOUT = "TIMEOUT";
     public static final String CONNECTION_REFUSED = "CONNECTION_REFUSED";
+    /** Categories de kind() distinguees par les mesures V2 (FailureKind). */
+    public static final String DNS = "DNS";
+    public static final String TLS = "TLS";
+    /** Envoi interrompu cote LoadPilot (fil interrompu) : pas une erreur reseau, la requete a pu partir. */
+    public static final String INTERRUPTED = "INTERRUPTED";
 
     private NetworkErrors() {
     }
@@ -45,8 +50,8 @@ public final class NetworkErrors {
     /** Categorie de l'erreur : TIMEOUT, DNS, TLS, CONNECTION_REFUSED ou NETWORK. */
     public static String kind(IOException e) {
         if (e instanceof HttpTimeoutException) return TIMEOUT;
-        if (hasCause(e, UnknownHostException.class) || hasCause(e, UnresolvedAddressException.class)) return "DNS";
-        if (hasCause(e, SSLException.class)) return "TLS";
+        if (hasCause(e, UnknownHostException.class) || hasCause(e, UnresolvedAddressException.class)) return DNS;
+        if (hasCause(e, SSLException.class)) return TLS;
         if (hasCause(e, ConnectException.class)) return CONNECTION_REFUSED;
         return "NETWORK";
     }

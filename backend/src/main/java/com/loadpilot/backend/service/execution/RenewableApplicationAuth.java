@@ -7,6 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -62,6 +63,10 @@ public final class RenewableApplicationAuth {
     /** Demandes envoyees pendant le test (renouvellements, reussis ou non) et echecs. */
     private int requests;
     private int failures;
+    /** Compteurs par seconde de l'execution (mesures V2) ; null avant leur demarrage. */
+    private volatile LiveStats live;
+    /** Execution annulee (mesures V2). */
+    private volatile BooleanSupplier cancelled = () -> false;
 
     public RenewableApplicationAuth(ApplicationAuthSpec spec, ResolvedAuth initial, String applicationBaseUrl, long timeoutSeconds,
                                     ApplicationAuthenticator authenticator, RequestDetailRecorder recorder) {
@@ -95,6 +100,39 @@ public final class RenewableApplicationAuth {
         this.current = new Current(initial, 0, renewAt(initial));
     }
 
+    /**
+     * Demandes de jeton lancees a partir de maintenant comptees aussi par seconde dans "stats" (requetes annexes, D15) ;
+     * une demande coupee par l'annulation ("cancelled") sans reponse n'y est ni terminee ni en echec.
+     */
+    void measureIn(LiveStats stats, BooleanSupplier cancelled) {
+        this.cancelled = cancelled;
+        this.live = stats;
+    }
+
+    /** Demande d'un nouveau jeton, comptee par seconde (lancement, resultat et temps) si les mesures sont branchees. */
+    private ResolvedAuth requestToken() throws ApplicationAuthenticationException {
+        LiveStats stats = live;
+        if (stats == null) return authenticator.authenticate(spec, applicationBaseUrl, timeoutSeconds, network);
+        stats.auxiliaryLaunched(AuxiliaryKind.APPLICATION_TOKEN);
+        long launchedAt = System.nanoTime();
+        boolean ok = false;
+        boolean noResponse = false;
+        try {
+            ResolvedAuth fresh = authenticator.authenticate(spec, applicationBaseUrl, timeoutSeconds, network);
+            ok = true;
+            return fresh;
+        } catch (ApplicationAuthenticationException e) {
+            // Injoignable : aucune reponse (erreur reseau, interruption, URL invalide).
+            noResponse = e.kind() == ApplicationAuthenticationException.Kind.UNREACHABLE;
+            throw e;
+        } finally {
+            // Coupee par l'annulation, sans reponse : ni terminee ni en echec, comme une requete metier (VirtualUserLoop).
+            if (!(noResponse && cancelled.getAsBoolean())) {
+                stats.auxiliaryCompleted(AuxiliaryKind.APPLICATION_TOKEN, ok, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - launchedAt));
+            }
+        }
+    }
+
     /** Seuls la « Connexion automatique » et OAuth2 Client Credentials obtiennent un jeton, donc renouvelable. */
     public boolean renewable() {
         return renewable(spec);
@@ -120,7 +158,7 @@ public final class RenewableApplicationAuth {
             if (latest != now || nanoClock.getAsLong() < latest.renewAtNanos()) return latest;
             requests++;
             try {
-                ResolvedAuth fresh = authenticator.authenticate(spec, applicationBaseUrl, timeoutSeconds, network);
+                ResolvedAuth fresh = requestToken();
                 Current next = new Current(fresh, latest.generation() + 1, renewAt(fresh));
                 current = next;
                 earlyRenewals++;
@@ -179,7 +217,7 @@ public final class RenewableApplicationAuth {
             }
             requests++;
             try {
-                ResolvedAuth fresh = authenticator.authenticate(spec, applicationBaseUrl, timeoutSeconds, network);
+                ResolvedAuth fresh = requestToken();
                 Current next = new Current(fresh, now.generation() + 1, renewAt(fresh));
                 current = next;
                 renewals++;
