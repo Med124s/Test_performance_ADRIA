@@ -120,6 +120,7 @@ public class ExecutionDeletionService {
         entityManager.flush();
         nativeUpdate("DELETE FROM metric WHERE execution_id = :id", id);
         nativeUpdate("DELETE FROM execution_step_result WHERE execution_id = :id", id);
+        nativeUpdate("DELETE FROM stress_window WHERE execution_id = :id", id);
         nativeUpdate("UPDATE notification SET related_execution_id = NULL WHERE related_execution_id = :id", id);
         nativeUpdate("UPDATE scheduled_execution SET last_execution_id = NULL WHERE last_execution_id = :id", id);
         nativeUpdate("DELETE FROM execution WHERE id = :id", id);

@@ -244,4 +244,7 @@
     <!-- Demandes de jeton de l'application d'une execution (Connexion auto, OAuth2) - voir changes/051-execution-auth-token-counters.xml. -->
     <include file="db/changelog/changes/051-execution-auth-token-counters.xml"/>
 
+    <!-- Historique des fenetres d'une execution en mode stress (V2, P2) - voir changes/052-stress-window.xml. -->
+    <include file="db/changelog/changes/052-stress-window.xml"/>
+
 </databaseChangeLog>

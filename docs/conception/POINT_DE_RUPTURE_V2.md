@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Statut** | Plan validé ; phase P0 réalisée, P1 réalisée, revue terminée |
+| **Statut** | Plan validé ; phase P0 réalisée, P1 réalisée, revue terminée ; P2 réalisée et validée (21/12/2026) |
 | **Objet** | Découvrir automatiquement la capacité réelle d'une application cible, sans connaître ses limites : capacité maximale soutenable, dégradation, saturation, défaillance |
 | **Point de départ** | Audit du mode actuel (V1) : mécanique solide mais un seul point (dégradation franche), arrêt immédiat, erreurs 500 ignorées, pas d'affinage |
 | **Références chiffrées** | [REFERENCES_POINT_DE_RUPTURE_V2.md](REFERENCES_POINT_DE_RUPTURE_V2.md) (vérité terrain des cibles témoins, essais V1) |
@@ -289,7 +289,8 @@ WARMUP ─► BASELINE ─► RAMP ──(dégradation)──► RAMP_SLOW (vite
 | `service/execution/VirtualUserLoop.java` | `live.requestLaunched()` avant la remise de l'étape au client HTTP | P1 |
 | `SessionLogin`, `CsrfProtection`, `RenewableApplicationAuth` | signalent chaque requête auxiliaire à `LiveStats` | P1 |
 | `service/monitoring/InjectorMonitor.java`, `InjectorTrack.java` | CPU machine, temps GC | P1 / P4 |
-| `service/execution/BreakpointWatcher.java` | aiguillage V1 / V2 ; observation en V1 | P3 / P5 |
+| `service/execution/BreakpointDetector.java` | `judge()` visible dans le paquet, accesseur `streak()` ; aucune logique modifiée | P2 |
+| `service/execution/BreakpointWatcher.java` | récepteur passif des fenêtres jugées (photographie V1) ; aiguillage V1 / V2 ; observation en V1 | P2 / P3 / P5 |
 | `service/execution/StressRamp.java` | phases V2 (`slowDown`, `recover`, `holdPlateau`) ; rampe V1 inchangée | P5 |
 | `service/execution/RunningExecutionHandle.java` | état d'analyse en direct | P3 / P6 |
 | `StressResult`, `ExecutionVerdict` | résultat et statut V2 ; branches V1 inchangées | P5 |
@@ -307,7 +308,7 @@ WARMUP ─► BASELINE ─► RAMP ──(dégradation)──► RAMP_SLOW (vite
 | `FailureKind` (P1, à la place de `ResultClass`) | nature d'un échec, déduite du `StepOutcome` (voir « P1 en détail ») | P1 |
 | `AuxiliaryKind` | SESSION_LOGIN, CSRF_TOKEN, APPLICATION_TOKEN | P1 |
 | `WindowMetrics`, `WindowSampler` | fenêtre complète | P2 |
-| `StressWindowRecorder` + entité / repository `StressWindow` | écriture par lots | P2 |
+| `StressWindowRecorder`, `WindowAssembler`, `StressWindowStore` (JDBC, sans entité) ; `V1WindowSnapshot` (paquet `service.execution`) | écriture par lots, lecture de l'API | P2 |
 | `BaselineProfile` | référence | P3 |
 | `ThroughputTrend` | régression, erreur standard, efficacité | P3 |
 | `ProportionTest` | test z unilatéral | P3 |
@@ -326,7 +327,7 @@ WARMUP ─► BASELINE ─► RAMP ──(dégradation)──► RAMP_SLOW (vite
 
 | Fichier | Changement | Phase |
 |---|---|---|
-| `types/backendContracts.ts`, `services/api/…` | types V2, fenêtres | P2 / P5 |
+| `types/backendContracts.ts`, `services/api/…` | types V2, fenêtres | P5 / P6 |
 | `components/LiveStress.tsx` | état courant, série en cours (« 2 fenêtres sur 3 »), frise V2 | P6 |
 | **nouveau** `components/LiveCapacityChart.tsx` | envoyé, traité, réussi en direct : le plateau se voit | P6 |
 | **nouveau** `components/CapacityResultCard.tsx` (+ `.css`) | capacité soutenable en tête, puis dégradation, saturation, défaillance sur une échelle (règles §1.2) | P7 |
@@ -394,7 +395,7 @@ Chaque phase : suite de tests verte (backend `mvn -o test` poste éveillé, fron
 |---|---|---|---|---|---|
 | **P0** | Préparation | Décisions intégrées (ce document) ; modèles témoins `errors`, `ratelimit`, `queue`, erreurs sur les lectures + tests ; sonde de vérité terrain ; mesures de référence ; essais V1 R1-R8 | — | S | **réalisée** (17/12/2026) : R1 refait (+10), R6 redéfini (`ERROR_RATE_READS`, D16) et refait, D15 intégrée (§3.4) |
 | **P1** | Mesures | `FailureKind`, `AuxiliaryKind`, compteurs (lancées, auxiliaires et leurs échecs par type, VUs créés, classes, en cours ; D15), P99, histogramme 5 %, retard de réveil, CPU machine, GC — **aucun changement de comportement** | P0 | M | |
-| **P2** | Historique des fenêtres | `WindowMetrics`, `WindowSampler`, `StressWindowRecorder`, migration 052, endpoint, `ReportSnapshot` ; enregistré **aussi pour la V1** | P1 | M | |
+| **P2** | Historique des fenêtres | `WindowMetrics`, `WindowSampler`, `StressWindowRecorder`, photographie passive des verdicts V1, migration 052, endpoint ; exécutions stress seulement, **V1 comprise** ; `ReportSnapshot` et types frontend reportés (voir « P2 en détail ») | P1 | M | réalisée, validée le 21/12/2026 |
 | **P3** | **Observation seule** (précision E) | `BaselineProfile`, `ThroughputTrend`, `ProportionTest`, détecteurs, `CapacityAnalyzer`, points `OBSERVED` (migration 053) ; la V1 décide seule | P2 | L | |
 | **P4** | Santé de LoadPilot | `LoadPilotHealth`, fenêtres « limitées par LoadPilot » | P1 (parallèle à P3) | S | |
 | **P5** | Moteur V2 | `StressTuning`, `stress_algorithm` (054), `DiscoveryPlan`, phases `StressRamp`, résultat et statut V2, `breakpoint_*` depuis la défaillance, correctif durée maximale ; activé par `LOADPILOT_STRESS_ALGORITHM=v2` | P3 (sortie validée), P4 | L | |
@@ -449,6 +450,131 @@ Limites connues : un délai de **connexion** dépassé (jamais reçue) et un dé
 **Précision de l'histogramme et confiance statistique** : les classes de 5 % bornent l'erreur de *mesure* (valeur rendue = borne haute de la classe, au plus 5 % au-dessus du temps réel). Elles ne disent rien de la confiance *statistique*, qui dépend du nombre de réponses : sous 20 réponses, P95 est la réponse la plus lente ; sous 100, P99 aussi. `latencySamples` (égal à `Window.responses()` de la V1) permet à P3 d'exiger un minimum avant de lire un percentile ; ce minimum n'est pas fixé en P1. Le P95 de la V1 (classes de 15 %) est inchangé.
 
 **Concurrence** : `LiveStatsConcurrencyTest` joue la même suite d'opérations sur 64 fils de plateforme, 500 fils virtuels, et avec des changements de seconde pendant les écritures, lecteurs concurrents compris ; chaque compteur doit égaler celui de la même suite jouée sur un seul fil. Seule exception, la dernière valeur « en cours » d'une seconde, approchée sous concurrence (seconde lue hors verrou).
+
+### P2 en détail : historique des fenêtres (conception validée le 18/12/2026, réalisée le 19/12/2026, débits de la fenêtre partielle corrigés le 20/12/2026, validée le 21/12/2026)
+
+**But** : garder, pour chaque exécution en mode stress, l'historique de ses fenêtres de 5 s (mesures de P1, santé de LoadPilot, photographie passive de ce que la V1 a jugé), pour analyser a posteriori et pour l'observation de P3. Aucune décision n'en dépend.
+
+**Décisions validées (18/12/2026)** :
+
+| Sujet | Décision |
+|---|---|
+| Périmètre | exécutions en mode stress seulement, V1 maintenant, V2 à partir de P5 (même enregistreur) ; mode manuel inchangé, rien n'est enregistré |
+| Conservation | fenêtres gardées avec leur exécution, **pas de purge à 90 jours** (`ResultsRetentionJob` n'y touche pas) ; supprimées seulement avec l'exécution |
+| `ReportSnapshot` | reporté à P7 : le rapport figé garde ce qui est calculé à partir des résultats détaillés, qui sont purgés ; les fenêtres sont des agrégats écrits une fois, jamais purgés ni recalculés, qu'un rapport ultérieur lira directement ; aucune fidélité perdue |
+| Mesure d'impact | test comparatif contre un serveur HTTP local lancé par le test (jamais une application cible) : débit, retard des départs, CPU, mémoire allouée, GC ; écart de débit < 1 % |
+| Frontend | aucun changement en P2 ; types de `backendContracts.ts` reportés à P6 |
+| Verdicts V1 | photographie passive gardée en P2, sans modifier la logique de décision (voir plus bas) |
+
+**Fenêtres**
+
+- **Grille** : fenêtres disjointes de 5 s sur l'horloge de `LiveStats` (secondes écoulées depuis son démarrage), à partir de la seconde 0. La V1 juge à partir de la seconde 40 (10 s de chauffe + 30 s de baseline, multiples de 5) : chaque fenêtre jugée par la V1 est exactement une fenêtre de la grille.
+- **Identifiant** : `(execution_id, window_index)`, `window_index` = seconde de début / 5 ; bornes `start_second` (incluse), `end_second` (exclue) ; instants absolus `started_at`, `ended_at` calculés à partir d'un instant d'ancrage noté une seule fois au démarrage de l'échantillonnage (`Instant.now()` moins le temps déjà écoulé sur l'horloge de `LiveStats`), jamais relus sur l'horloge murale.
+- **Lecture** : `WindowSampler`, fil virtuel `stress-window-sampler`, réveillé toutes les 500 ms ; il lit la fenêtre k une seconde après sa fin (délai de grâce pour les événements de la dernière seconde enregistrés juste après le changement de seconde), et rattrape dans l'ordre les fenêtres en retard. L'anneau de `LiveStats` garde 301 s : une fenêtre non lue 290 s après sa fin est comptée perdue (`RING_OVERWRITTEN`), cas théorique.
+- **Dernière fenêtre** : à la fin (fin normale, arrêt, annulation, rupture, erreur interne), la fenêtre en cours est enregistrée avec `partial = true` et sa durée réelle (`duration_ms`, `ended_at`), mesurée à la fin du moteur ; ses débits sont calculés sur cette durée, et valent `null` si elle dure moins de 1 000 ms (débit indisponible, durée et comptes enregistrés ; corrigé le 20/12/2026, voir « Réalisation et écarts »).
+- **Base de temps** (même période, deux bases, écrites dans la documentation de chaque champ) : une opération lancée est comptée à la seconde de son lancement, un résultat à la seconde de son arrivée. Une fenêtre décrit « ce qui s'est passé pendant [début, fin[ », pas une cohorte où chaque lancement aurait son résultat.
+- **Nature et unité de chaque champ** (suffixe dans le nom de colonne et du DTO) :
+
+| Nature | Calcul | Champs |
+|---|---|---|
+| Compte (`_count`) | événements de la fenêtre, jamais un cumul depuis le début | lancées, rejeux après un 429, nouveaux essais, réussites, échecs par nature, indices de réception, annexes par type, VUs créés |
+| Débit (`_rps`) | compte / durée réelle de la fenêtre ; `null` sous 1 000 ms (fenêtre partielle) | lancées, résultats, débit V1 (`throughputRps`) |
+| Jauge | agrégation nommée sur les secondes : `_max`, `_last`, `_mean` | en cours (`in_flight_max`, `in_flight_last`), débit offert moyen sur les secondes notées (`offered_rps_mean`, avec `load_levels_noted`), VUs actifs à la dernière seconde notée |
+| Distribution (`_ms`) | histogramme de la fenêtre | P50, P95, P99 à 5 %, avec `latency_samples` ; P95 à 15 % de la V1 et temps moyen |
+| Retard des départs (`_us`) | réveils et prises en retard de la fenêtre | `PaceLateness` de P1 |
+| Lecture de l'injecteur (`_pct`, `_mb`) | lectures datées de la fenêtre (une toutes les 2 s en stress) | `injector_readings`, CPU processus max et moyen, CPU machine max, temps en GC (`gc_ms_total`, `gc_pct_max`), mémoire utilisée max |
+| Par seconde | 5 entrées (ou moins pour la fenêtre partielle) | lancées, résultats, annexes lancées par type, VUs créés, en cours max : vagues de D15 |
+
+- **Zéro, null, indisponible** : un compte n'est jamais null (0 = observé zéro). Toute valeur qui peut être nulle est accompagnée du nombre sur lequel elle repose : percentiles et moyennes null si `latency_samples = 0` (aucune réponse) ; mesures de l'injecteur null si `injector_readings = 0` (aucune lecture), ou si `injector_readings > 0` (capteur indisponible : système qui ne fournit pas la mesure, première lecture sans temps en GC). Aucune valeur sentinelle, aucun zéro par défaut.
+- **Hors fenêtre en P2** : besoin calculé du réservoir et VUs en attente de leur connexion (§3.4) ne sont pas mesurés en P1 ; les ajouter serait une nouvelle mesure, hors périmètre. CPU / RAM de la cible : déjà enregistrés en courbe (`saveResources`), rapprochés des fenêtres en P7 si besoin.
+- **Stockage** : colonnes typées pour l'identification, la charge, les totaux, la latence, les départs, l'injecteur et la photographie V1 ; trois colonnes texte JSON pour les groupes à clés (`failures_json` par `FailureKind`, `auxiliary_json` par `AuxiliaryKind`, `per_second_json`), clés en toutes lettres avec unité, et `measures_version` (1). Un type ajouté en V2 ne demande pas de migration. Environ 1 Ko par fenêtre : moins de 1 Mo pour un test d'une heure (720 fenêtres).
+
+**Photographie passive des verdicts V1**
+
+- **Faisable, à condition de la prendre au moment où la V1 juge.** La `WindowView` jugée contient l'état *instantané* de la montée (`rising`, `poolAtLimit`), lu au moment de la lecture par `BreakpointWatcher`, pas une valeur par seconde. Une réévaluation à un autre moment, par `WindowSampler`, peut donner un autre verdict sur le débit, et recopier `judge()` dans le code V2 dupliquerait la logique de décision (risque de divergence). Les deux sont exclues.
+- **Deux modifications sans effet sur la logique** :
+  - `BreakpointDetector` : `judge()` passe de `private` à visible dans le paquet (fonction pure de la fenêtre et de la baseline, sans effet de bord : l'appeler de nouveau sur la même fenêtre donne le même résultat) ; accesseur en lecture `streak(Criterion)`.
+  - `BreakpointWatcher` : récepteur passif facultatif (null par défaut : comportement identique), appelé après `onWindow` avec la fenêtre jugée, les trois verdicts, les séries et la phase ; puis une fois à la fin de la surveillance (rupture, baseline inexploitable, LoadPilot saturé, arrêt) avec sa raison. L'appel est protégé : une exception du récepteur est journalisée une fois et ignorée, la détection continue ; le récepteur ne fait que déposer en mémoire, sans attente ni accès à la base. C'est le crochet que P3 prévoyait déjà (« `CapacityAnalyzer` reçoit les mêmes fenêtres que `BreakpointDetector` »), posé une phase plus tôt.
+- **Contenu enregistré** (colonnes `v1_*` de la même ligne) :
+  - état de la fenêtre pour la V1 : `JUDGED` ou `NOT_JUDGED`, avec la raison (`BEFORE_BASELINE_END`, `BASELINE_UNUSABLE`, `WATCH_ENDED` après une décision ou un arrêt, `PARTIAL_WINDOW`) ;
+  - par critère (`RESPONSE_TIME`, `REFUSALS`, `THROUGHPUT`) : `TRUE`, `FALSE` ou `NOT_JUDGED`, en texte, jamais un booléen faux par défaut ; série après cette fenêtre ; raison d'un « non jugé » (fenêtre trop maigre, P95 absent, montée arrêtée, réservoir à la limite ou en retard), déduite des entrées enregistrées ;
+  - entrées exactes de la décision : P95 (15 %), réponses terminées, débit obtenu, part de refus, débit offert moyen, `rising`, `poolAtLimit`, `poolBehind`, P95 de la baseline ;
+  - phase au moment du jugement : `WARMUP`, `BASELINE`, `RAMP`, `HOLD` (limite atteinte, en maintien, avec la limite : débit cible ou VUs), lue sur les accesseurs publics existants de `StressRamp` ;
+  - seconde du jugement (`v1_judged_at_second`), qui montre le retard de lecture.
+- **Garanties testées** : décisions identiques avec et sans récepteur sur les suites synthétiques (même `Breakpoint`, même instant) ; tests V1 existants inchangés ; une raison de « non jugé » existe si et seulement si `judge()` rend null, sur toutes les combinaisons d'entrées.
+- **Écart possible avec les mesures de la fenêtre** : la V1 lit la fenêtre dès sa fin (toutes les 500 ms), `WindowSampler` une seconde plus tard. Les deux lectures sont gardées (`v1_*` = ce que la V1 a vu, le reste = lecture de P2) ; un écart vient d'événements arrivés entre les deux lectures.
+
+**Assemblage, file et transactions**
+
+- **Assemblage** (`WindowAssembler`, en mémoire, par `window_index`) : une ligne est prête quand ses mesures sont lues **et** que sa partie V1 est définitive : photographie reçue, ou fenêtre que la V1 ne jugera pas (avant la seconde 40, exécution V2, surveillance terminée). Aucun délai d'abandon : une surveillance en retard retarde l'écriture, sans perte.
+- **Échantillonnage et écriture séparés** : le fil d'échantillonnage ne touche jamais à la base ; il dépose les lignes prêtes dans une file bornée (1 000 lignes, au-dessus des 721 lignes d'un test d'une heure). Une ligne refusée par une file pleine est comptée perdue (`QUEUE_FULL`), jamais attendue : le moteur n'est jamais bloqué.
+- **Écriture** (`StressWindowRecorder`, fil virtuel `stress-window-writer`) : un lot toutes les 6 lignes prêtes ou toutes les 30 s, puis à la fermeture. Un lot = une transaction, insertion JDBC par lots. Avant d'insérer, les `window_index` déjà présents pour l'exécution sont relus dans la même transaction et sautés : un lot réécrit après une validation dont la confirmation s'est perdue ne crée pas de doublon (un seul écrivain par exécution).
+- **Base indisponible** : le lot reste en tête de file et est réessayé (attente de 0,5 s doublée jusqu'à 5 s) aussi longtemps que dure le test. À la fermeture : 3 tentatives à 0,5 s, comme `ResultStream`, pour ne pas retarder la finalisation ; les lignes restantes sont comptées perdues (`WRITE_FAILED`).
+- **Fermeture** : après l'arrêt du moteur et de la surveillance, avant `finalizeExecution`, dans les trois chemins de `ExecutionServiceImpl` (fin normale, erreur inattendue, `finally`), idempotente, comme `closeResultStream`.
+
+**Pertes : jamais silencieuses**
+
+- **Colonnes de l'exécution** (nullables, aucune réécriture des exécutions existantes) : `stress_window_status` (null = pas d'historique : mode manuel ou exécution antérieure à P2 ; `RECORDING` posé au démarrage ; `COMPLETE` ou `INCOMPLETE` à la fermeture), `stress_windows_written`, `stress_windows_lost` (avec la cause dans le journal, en erreur).
+- **Redémarrage du serveur pendant un test** : les lignes déjà écrites restent ; au plus 30 s de lignes non écrites sont perdues ; le statut reste `RECORDING` sur une exécution terminée, ce que l'endpoint présente comme « historique interrompu ».
+- **Endpoint** `GET /api/executions/{id}/stress-windows` (mêmes droits que le rapport de l'exécution) : statut de l'historique, nombres écrits et perdus, et un historique marqué incomplet aussi s'il manque un `window_index` dans la suite ou si la dernière fenêtre s'arrête avant la fin réelle. Exécution sans historique : liste vide, `available = false`, sans erreur.
+
+**Intégrité**
+
+- Table `stress_window` (migration `052-stress-window.xml`, qui ajoute aussi les trois colonnes nullables de `execution`) : clé étrangère `execution_id` avec `ON DELETE CASCADE`, unicité `(execution_id, window_index)`, contraintes `window_index >= 0` et `end_second > start_second`.
+- `ExecutionDeletionService` et `DeletionServiceImpl`, qui suppriment les tables liées explicitement, suppriment aussi `stress_window`.
+- L'identifiant de l'exécution est donné une fois à la création de l'enregistreur ; chaque essai d'une série a le sien.
+
+**Isolation du moteur**
+
+- Garanti par construction : fils virtuels séparés ; aucun appel aux méthodes de `StressRamp` qui changent son état (lecture de `poolBehind()` une fois par fenêtre, 5 itérations sous son verrou) ; une lecture de `LiveStats` par fenêtre, plus 5 lectures d'une seconde pour la colonne par seconde, sous le verrou existant ; aucune attente du moteur sur la file.
+- Mesuré :
+  - durée de prise du verrou de `LiveStats` par lecture (fenêtre complète, histogramme à 5 % compris) ;
+  - test comparatif avec et sans enregistreur, contre un serveur HTTP local lancé par le test (latence fixe), à débit fixe (200 et 500 req/s) et en montée de stress ; alternance A/B/A/B sur 5 paires, comparaison des médianes : lancées par seconde (écart < 1 %), retard des départs (P95, max), CPU du processus, mémoire allouée par les fils d'échantillonnage et d'écriture (`getThreadAllocatedBytes`), temps en GC ; en montée, mêmes décisions de `StressRamp` (débit offert par seconde, maintien) ;
+  - test long, lancé seulement avec `-Dloadpilot.impact=true` (`@EnabledIfSystemProperty`, sans changement de configuration Maven), poste éveillé ; résultats reportés ici.
+
+**Fichiers**
+
+- Créés (paquet `service.execution.capacity`, sauf mention) : `WindowMetrics`, `WindowSampler`, `WindowAssembler`, `StressWindowRecorder`, `StressWindowStore` ; `V1WindowSnapshot` (paquet `service.execution`) ; DTO `StressWindowResponse`, `StressWindowHistoryResponse` ; migration `052-stress-window.xml` (voir « Réalisation et écarts »).
+- Modifiés : `ExecutionServiceImpl` (démarrage, fermeture dans les trois chemins), contrôleur des exécutions (endpoint), `ExecutionDeletionService`, `DeletionServiceImpl`, `BreakpointDetector` (visibilité de `judge()`, `streak()`), `BreakpointWatcher` (récepteur passif).
+- Inchangés : frontend, `StressRamp`, `ResultsRetentionJob`, `ReportSnapshot`, règles et seuils de la V1, mode manuel.
+
+**Risques et compromis restants**
+
+- `BreakpointDetector` et `BreakpointWatcher` sont modifiés (visibilité, accesseur, récepteur facultatif) alors que §2.3 les déclare intacts : comportement inchangé, garanti par les tests de décision identique.
+- Deux lectures d'une même fenêtre (V1 et P2) peuvent différer légèrement ; les deux sont gardées et l'écart est expliqué.
+- Les groupes à clés sont en JSON : moins faciles à interroger en SQL, mais sans migration quand un type s'ajoute.
+- Un redémarrage du serveur pendant un test perd au plus 30 s de fenêtres ; la perte est visible (`RECORDING` sur une exécution terminée).
+- Une écriture toutes les 30 s s'ajoute à celles des résultats sur la même base ; charge négligeable, mesurée par le test comparatif.
+- Les instants absolus dérivent de l'ancrage : un réglage de l'horloge du serveur pendant le test ne les déplace pas, mais ils peuvent alors s'écarter des horodatages des résultats.
+- Le test comparatif est long et sensible à la machine (mise en veille, autres programmes) : lancé à part, poste éveillé, sur des paires alternées.
+
+**Réalisation et écarts (19/12/2026)**
+
+Écarts à la conception, tous sans effet sur les décisions :
+
+- `V1WindowSnapshot` est dans le paquet `service.execution`, pas `capacity` : il appelle `judge()`, visible seulement dans ce paquet (seule source des verdicts, aucune copie de la logique).
+- Pas d'entité ni de repository `StressWindow` : écriture et lecture en JDBC dans un seul `StressWindowStore`. Les trois colonnes de l'exécution ne sont pas mappées sur `Execution` (fichier inchangé) : l'entité n'a pas `@DynamicUpdate`, chaque sauvegarde réécrit toutes ses colonnes et remettrait le statut de l'historique à une valeur périmée (cas testé).
+- `BreakpointWatcher` : énumération `WatchEnd` (RUPTURED, BASELINE_UNUSABLE, INCONCLUSIVE, STOPPED, ERROR) ; la fin est signalée au récepteur avant l'appel de la décision. Avec un récepteur, `stop()` attend la fin du fil de surveillance (au plus 2 s), pour que la fin soit connue avant la fermeture de l'historique. Conséquence de calendrier seulement : sur « Non concluant », la finalisation attend que l'annulation lancée par la surveillance se termine au lieu de tourner en parallèle.
+- `ExecutionServiceImpl`, chemin d'erreur inattendue : la surveillance est arrêtée avant la fermeture de l'historique (elle l'était quelques millisecondes plus tard dans `finally`, appel idempotent).
+- Fenêtre partielle : `duration_ms` réelle, `end_second` arrondie à la seconde supérieure. Débits (`launched_rps`, `results_rps`, `throughput_rps`, colonnes nullables) calculés sur la durée réelle à partir de 1 000 ms, `null` en dessous. Première version (19/12) : durée de calcul d'au moins 1 s, qui sous-estimait le débit de la dernière fenêtre quand elle durait moins d'une seconde (environ une exécution sur cinq) et aurait montré une fausse chute de débit en fin de courbe ; corrigée le 20/12, avant toute application de la migration 052. Durée réelle, `ended_at`, `partial` et comptes bruts inchangés ; fenêtres complètes : débit = compte / 5, identique bit à bit à la première version.
+- Colonnes ajoutées : `read_at_second` (seconde de lecture par P2), `p95_coarse_ms` (P95 à 15 % de la V1, relu par P2), `pool_behind` (lu par P2), `v1_limit` ; `v1_phase` renseignée aussi pour les fenêtres de la chauffe et de la baseline (calendrier fixe de la V1).
+- Cause de perte ajoutée : `READ_FAILED` (lecture en échec à la fermeture). Une photographie V1 perdue (file de dépôt pleine, au-delà de 1 000, ou arrivée après la fermeture) rend l'historique `INCOMPLETE`.
+- Le statut `INTERRUPTED` de l'endpoint est déduit (`RECORDING` sur une exécution qui n'est plus active), jamais écrit.
+- Mémoire allouée : `getThreadAllocatedBytes` ne mesure pas les fils virtuels ; mesurée par l'allocation totale de la JVM (`getTotalThreadAllocatedBytes`) dans le test comparatif, et par fenêtre sur un fil de plateforme (lecture et mise en colonnes).
+
+Aucune modification de P0 / P1 (`LiveStats`, `InjectorTrack`, `StressRamp` inchangés). Fichier de test `StressTestSupport` ajouté dans le paquet `service.execution` (accès de test à l'horloge simulée).
+
+Tests (50 nouveaux, dont 6 ajoutés le 20/12 pour les débits de la fenêtre partielle : 400, 999, 1 000 et 1 500 ms, fenêtre complète identique bit à bit, colonnes NULL et `null` explicite dans le JSON) : `V1WindowSnapshotTest` (raison de non-jugement si et seulement si `judge()` rend null sur plus de 10 000 combinaisons), `BreakpointWatcherObserverTest` (décisions identiques à chaque passage, sans récepteur, avec récepteur et avec récepteur en erreur, sur 8 scénarios ; conditions d'arrêt avec le fil réel), `StressWindowRecorderTest` (fenêtres, parties V1, pertes, lots, panne de la base pendant le test et à la fermeture, confirmation perdue sans doublon, base bloquée sans blocage de la surveillance), `StressWindowStoreIntegrationTest` (H2 : migration, contraintes, endpoint, suppressions), `StressWindowEndToEndTest` (moteur réel, serveur local : photographie de la fenêtre du début de l'anomalie égale à la rupture décidée), `StressWindowImpactTest` (lancé à part).
+
+Mesure d'impact (`StressWindowImpactTest`, serveur local à 5 ms, 12 cœurs, médianes, A sans historique / B avec) :
+
+| Essai | Lancées/s A → B | Écart | CPU processus A → B | Mémoire allouée A → B | GC A → B |
+|---|---|---|---|---|---|
+| Débit fixe 200 req/s, 5 paires de 20 s | 200,00 → 199,94 | −0,03 % | 7,22 → 7,80 s | 135 → 135 Mo | 20 → 16 ms (2 → 2) |
+| Débit fixe 500 req/s, 5 paires de 20 s | 500,00 → 499,94 | −0,01 % | 10,30 → 10,52 s | 321 → 323 Mo | 37 → 54 ms (6 → 6) |
+| Montée de stress jusqu'à 200 req/s, 3 paires | 199,55 → 199,60 | +0,03 % | 9,31 → 9,91 s | 219 → 219 Mo | 23 → 14 ms (3 → 3) |
+
+Retard de réveil P95 identique (15,4 ms, résolution de la minuterie de Windows) ; départs en retard 10 → 9 en montée, 0 à débit fixe. Montée : débit offert identique seconde par seconde sur les 6 essais, fin `TARGET_RPS` à 79 s pour tous. Lecture d'une fenêtre sur un anneau plein (300 s à 500 req/s) : `LiveStats.window` 16 µs en médiane (P99 97 µs) ; lecture complète `WindowMetrics.read` 66 µs (P99 268 µs), 37,6 Ko alloués ; mise en colonnes 16 Ko ; une fois toutes les 5 s. Les écarts de CPU et de GC sont dans la dispersion entre paires (par exemple GC à 500 req/s : 33 à 57 ms sans historique, 40 à 75 ms avec).
 
 ### P3 en détail : observation seule (précision E)
 

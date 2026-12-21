@@ -119,8 +119,16 @@ public final class BreakpointDetector {
         return openAnomalyEndSecond < 0 || openAnomalyEndSecond > saturationStartSecond;
     }
 
-    /** true / false : critere vrai ou faux sur cette fenetre ; null : fenetre trop maigre pour juger. */
-    private Boolean judge(Criterion criterion, WindowView view) {
+    /** Serie en cours du critere : fenetres anormales consecutives jugees jusqu'ici (lecture seule). */
+    int streak(Criterion criterion) {
+        return streaks.getOrDefault(criterion, 0);
+    }
+
+    /**
+     * true / false : critere vrai ou faux sur cette fenetre ; null : fenetre trop maigre pour juger. Fonction pure de la
+     * fenetre et de la baseline, sans effet de bord ; visible dans le paquet pour la photographie passive (V1WindowSnapshot).
+     */
+    Boolean judge(Criterion criterion, WindowView view) {
         return switch (criterion) {
             case RESPONSE_TIME -> {
                 if (view.completed() < StressSettings.MIN_WINDOW_REQUESTS || view.stats().p95Ms() == null || baseline.p95Ms() == null) {

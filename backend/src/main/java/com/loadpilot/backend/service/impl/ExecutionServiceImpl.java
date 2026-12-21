@@ -106,6 +106,8 @@ public class ExecutionServiceImpl implements ExecutionService {
     private final com.loadpilot.backend.service.ExecutionLimitsService executionLimits;
     // Fourni a la demande : StressSeriesService depend lui-meme de ce service.
     private final org.springframework.beans.factory.ObjectProvider<StressSeriesService> stressSeries;
+    // Historique des fenetres d'un test de stress (mesures seules, sans effet sur les decisions).
+    private final com.loadpilot.backend.service.execution.capacity.StressWindowStore stressWindowStore;
 
     // Plafond memoire du detail des requetes par execution (Mo).
     @org.springframework.beans.factory.annotation.Value("${app.execution.request-detail.max-memory-mb:50}")
@@ -214,6 +216,7 @@ public class ExecutionServiceImpl implements ExecutionService {
         BreakpointWatcher.Session breakpointWatcher = null;
         com.loadpilot.backend.service.monitoring.InjectorMonitor.Session injectorSession = null;
         com.loadpilot.backend.service.execution.ResultStream resultStream = null;
+        com.loadpilot.backend.service.execution.capacity.StressWindowRecorder stressWindows = null;
         UUID finishedId = null;
         boolean seriesContinues = false;
         try {
@@ -233,17 +236,24 @@ public class ExecutionServiceImpl implements ExecutionService {
                         : com.loadpilot.backend.service.monitoring.InjectorMonitor.DEFAULT_INTERVAL_SECONDS);
                 brake = ErrorRateBrake.start(prepared.errorBrake(), handle,
                         reason -> cancelForErrorRate(prepared.executionId(), reason));
-                if (stress) breakpointWatcher = BreakpointWatcher.start(handle, decision -> onStressDecision(prepared, handle, decision));
+                if (stress) {
+                    // Historique des fenetres : recoit, sans les changer, les fenetres jugees par la surveillance.
+                    stressWindows = startStressWindows(prepared.executionId(), handle);
+                    breakpointWatcher = BreakpointWatcher.start(handle, decision -> onStressDecision(prepared, handle, decision),
+                            stressWindows != null ? stressWindows.v1Observer() : null);
+                }
                 // Resultats ecrits en base pendant le test, par lots.
                 resultStream = openResultStream(prepared);
                 handle.resultStream(resultStream);
                 outcome = executionEngine.execute(prepared.steps(), prepared.applicationBaseUrl(), prepared.auth(),
                         prepared.loadSpec(), handle, prepared.variableSources(), prepared.network());
+                long engineEndNanos = System.nanoTime();
                 brake.stop();
                 if (breakpointWatcher != null) breakpointWatcher.stop();
                 injectorSession.stop();
                 // Dernier lot ecrit avant la finalisation.
                 closeResultStream(resultStream, prepared.executionId());
+                closeStressWindows(stressWindows, engineEndNanos);
             }
 
             RunningExecutionHandle.Timeline timeline = handle.timeline(System.currentTimeMillis());
@@ -293,6 +303,8 @@ public class ExecutionServiceImpl implements ExecutionService {
             log.error("Echec inattendu de l'execution asynchrone {} : {}", prepared.executionId(), e.getClass().getName());
             // Resultats deja obtenus ecrits avant de marquer l'echec.
             long kept = closeResultStream(resultStream, prepared.executionId());
+            if (breakpointWatcher != null) breakpointWatcher.stop();
+            closeStressWindows(stressWindows, System.nanoTime());
             boolean markedFailed = markFailedAfterUnexpectedError(prepared.executionId(), e, kept);
             auditLogService.record(auditTargets.onExecution(AuditEvent.of(AuditAction.FINISH, AuditModule.EXECUTION), prepared.executionId())
                     .system(prepared.scheduleId() != null ? "Exécution planifiée" : "Fin d’exécution")
@@ -305,6 +317,7 @@ public class ExecutionServiceImpl implements ExecutionService {
             if (injectorSession != null) injectorSession.stop();
             if (monitoringSession != null) monitoringSession.stop();
             closeResultStream(resultStream, prepared.executionId());
+            closeStressWindows(stressWindows, System.nanoTime());
             // Essai d'une serie suivi d'un autre : le serveur reste reserve a la serie pendant la pause.
             seriesContinues = prepared.seriesId() != null && seriesContinues(prepared);
             if (seriesContinues) registry.unregisterKeepingReservation(prepared.executionId(), prepared.seriesId());
@@ -361,6 +374,22 @@ public class ExecutionServiceImpl implements ExecutionService {
             log.error("Execution {} : ecriture des derniers resultats impossible : {}", executionId, e.getClass().getName());
             return stream.written();
         }
+    }
+
+    /** Historique des fenetres d'un test de stress ; null s'il ne demarre pas (le test continue sans lui). */
+    private com.loadpilot.backend.service.execution.capacity.StressWindowRecorder startStressWindows(UUID executionId,
+            RunningExecutionHandle handle) {
+        try {
+            return com.loadpilot.backend.service.execution.capacity.StressWindowRecorder.start(executionId, handle, stressWindowStore);
+        } catch (Throwable e) {
+            logBackgroundFailure("Historique des fenêtres", executionId, e);
+            return null;
+        }
+    }
+
+    /** Dernieres fenetres ecrites et statut final enregistre ; idempotent, ne leve jamais d'exception. */
+    static void closeStressWindows(com.loadpilot.backend.service.execution.capacity.StressWindowRecorder recorder, long engineEndNanos) {
+        if (recorder != null) recorder.close(engineEndNanos);
     }
 
     /** Journalise l'echec d'un traitement en arriere-plan : en erreur pour une Error, sinon en avertissement. */

@@ -177,6 +177,7 @@ public class DeletionServiceImpl {
             nativeDelete("DELETE FROM metric WHERE application_id = :id OR scenario_id IN (" + scenarios
                     + ") OR execution_id IN (" + executions + ") OR step_id IN (" + steps + ")", id);
             nativeDelete("DELETE FROM execution_step_result WHERE execution_id IN (" + executions + ")", id);
+            nativeDelete("DELETE FROM stress_window WHERE execution_id IN (" + executions + ")", id);
             nativeDelete("DELETE FROM execution WHERE scenario_id IN (" + scenarios + ")", id);
             nativeDelete("DELETE FROM stress_series WHERE scenario_id IN (" + scenarios + ")", id);
             nativeDelete("DELETE FROM scheduled_execution WHERE scenario_id IN (" + scenarios + ")", id);
@@ -251,6 +252,7 @@ public class DeletionServiceImpl {
             nativeDelete("DELETE FROM metric WHERE scenario_id = :id OR execution_id IN (" + executions
                     + ") OR step_id IN (" + steps + ")", id);
             nativeDelete("DELETE FROM execution_step_result WHERE execution_id IN (" + executions + ")", id);
+            nativeDelete("DELETE FROM stress_window WHERE execution_id IN (" + executions + ")", id);
             nativeDelete("DELETE FROM execution WHERE scenario_id = :id", id);
             nativeDelete("DELETE FROM stress_series WHERE scenario_id = :id", id);
             nativeDelete("DELETE FROM scheduled_execution WHERE scenario_id = :id", id);

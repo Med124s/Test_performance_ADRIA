@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+        Historique des fenetres d'une execution en mode stress (mode stress V2, phase P2 ; voir
+        service.execution.capacity.StressWindowRecorder et docs/conception/POINT_DE_RUPTURE_V2.md, « P2 en detail »).
+        Une ligne par fenetre de 5 s de la grille de LiveStats (secondes depuis le demarrage du moteur, a partir de 0),
+        ecrite une fois, jamais modifiee ; supprimee seulement avec son execution (pas de purge a 90 jours).
+
+        Noms : _count = evenements de la fenetre (jamais un cumul, jamais NULL : 0 = observe zero) ; _rps = compte / duree
+        reelle de la fenetre (duration_ms), NULL si elle dure moins de 1 000 ms (derniere fenetre, partielle : debit
+        indisponible, comptes et duree enregistres) ; _max / _last / _mean = agregation nommee ; _ms, _us, _pct, _mb = unite.
+        Une valeur NULL repose sur un nombre donne a cote : percentiles et moyennes sur latency_samples ou responses_count,
+        debit offert sur load_levels_noted, mesures de l'injecteur sur injector_readings (NULL aussi si le capteur ne
+        fournit pas la mesure). Base de temps : une operation lancee compte a la seconde de son lancement, un resultat a
+        la seconde de son arrivee.
+
+        stress_window.window_index       : seconde de debut / 5 ; unique par execution.
+        stress_window.partial            : derniere fenetre, interrompue par la fin du test (duration_ms reelle).
+        stress_window.read_at_second     : seconde de LiveStats a laquelle P2 a lu la fenetre.
+        stress_window.failures_json      : resultats en echec par FailureKind ; auxiliary_json : requetes annexes par
+                                           AuxiliaryKind ; per_second_json : detail par seconde (vagues).
+        stress_window.v1_*               : photographie passive de ce que la V1 a juge, prise au moment du jugement
+                                           (v1_status JUDGED / NOT_JUDGED, v1_not_judged_reason ; par critere TRUE / FALSE /
+                                           NOT_JUDGED, serie et raison ; entrees exactes de la decision ; phase).
+        execution.stress_window_status   : NULL = pas d'historique (mode manuel, execution anterieure) ; RECORDING ;
+                                           COMPLETE ; INCOMPLETE. RECORDING sur une execution terminee = historique
+                                           interrompu (redemarrage du serveur).
+        execution.stress_windows_written / stress_windows_lost : fenetres ecrites et perdues (cause dans le journal).
+    -->
+    <changeSet id="052-stress-window" author="loadpilot">
+        <createTable tableName="stress_window">
+            <column name="id" type="UUID">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="execution_id" type="UUID">
+                <constraints nullable="false" foreignKeyName="fk_stress_window_execution"
+                             references="execution(id)" deleteCascade="true"/>
+            </column>
+            <column name="window_index" type="INT"><constraints nullable="false"/></column>
+            <column name="start_second" type="INT"><constraints nullable="false"/></column>
+            <column name="end_second" type="INT"><constraints nullable="false"/></column>
+            <column name="duration_ms" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="partial" type="BOOLEAN"><constraints nullable="false"/></column>
+            <column name="started_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+            <column name="ended_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+            <column name="read_at_second" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="measures_version" type="INT"><constraints nullable="false"/></column>
+
+            <!-- Charge -->
+            <column name="offered_rps_mean" type="DOUBLE PRECISION"/>
+            <column name="load_levels_noted" type="INT"><constraints nullable="false"/></column>
+            <column name="active_virtual_users_last" type="INT"/>
+            <column name="pool_behind" type="BOOLEAN"/>
+            <column name="virtual_users_started_count" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="in_flight_max" type="BIGINT"/>
+            <column name="in_flight_last" type="BIGINT"/>
+
+            <!-- Operations metier (mesures V2) -->
+            <column name="launched_count" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="throttle_replays_count" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="retries_count" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="successes_count" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="failures_count" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="results_count" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="launched_rps" type="DOUBLE PRECISION"/>
+            <column name="results_rps" type="DOUBLE PRECISION"/>
+            <column name="http_responses_count" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="not_received_count" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="indeterminate_count" type="BIGINT"><constraints nullable="false"/></column>
+
+            <!-- Compteurs de la V1, relus par P2 -->
+            <column name="completed_count" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="throughput_rps" type="DOUBLE PRECISION"/>
+            <column name="responses_count" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="timeouts_count" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="connections_refused_count" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="too_many_requests_count" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="unavailable_count" type="BIGINT"><constraints nullable="false"/></column>
+
+            <!-- Temps de reponse -->
+            <column name="latency_samples" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="p50_ms" type="BIGINT"/>
+            <column name="p95_ms" type="BIGINT"/>
+            <column name="p99_ms" type="BIGINT"/>
+            <column name="p95_coarse_ms" type="BIGINT"/>
+            <column name="avg_response_ms" type="BIGINT"/>
+
+            <!-- Requetes annexes, retard des departs, injecteur -->
+            <column name="auxiliary_launched_count" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="auxiliary_completed_count" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="pace_wakeups_count" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="pace_wake_lag_p95_us" type="BIGINT"/>
+            <column name="pace_wake_lag_max_us" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="pace_late_takes_count" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="pace_late_take_max_us" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="injector_readings" type="INT"><constraints nullable="false"/></column>
+            <column name="injector_cpu_max_pct" type="DOUBLE PRECISION"/>
+            <column name="injector_cpu_mean_pct" type="DOUBLE PRECISION"/>
+            <column name="machine_cpu_max_pct" type="DOUBLE PRECISION"/>
+            <column name="gc_ms_total" type="BIGINT"/>
+            <column name="gc_pct_max" type="DOUBLE PRECISION"/>
+            <column name="heap_used_max_mb" type="BIGINT"/>
+
+            <!-- Groupes a cles -->
+            <column name="failures_json" type="VARCHAR(4000)"><constraints nullable="false"/></column>
+            <column name="auxiliary_json" type="VARCHAR(4000)"><constraints nullable="false"/></column>
+            <column name="per_second_json" type="VARCHAR(8000)"><constraints nullable="false"/></column>
+
+            <!-- Photographie passive de la V1 -->
+            <column name="v1_status" type="VARCHAR(20)"><constraints nullable="false"/></column>
+            <column name="v1_not_judged_reason" type="VARCHAR(30)"/>
+            <column name="v1_phase" type="VARCHAR(20)"/>
+            <column name="v1_limit" type="VARCHAR(20)"/>
+            <column name="v1_judged_at_second" type="BIGINT"/>
+            <column name="v1_response_time" type="VARCHAR(12)"/>
+            <column name="v1_refusals" type="VARCHAR(12)"/>
+            <column name="v1_throughput" type="VARCHAR(12)"/>
+            <column name="v1_response_time_streak" type="INT"/>
+            <column name="v1_refusals_streak" type="INT"/>
+            <column name="v1_throughput_streak" type="INT"/>
+            <column name="v1_response_time_reason" type="VARCHAR(30)"/>
+            <column name="v1_refusals_reason" type="VARCHAR(30)"/>
+            <column name="v1_throughput_reason" type="VARCHAR(30)"/>
+            <column name="v1_p95_ms" type="BIGINT"/>
+            <column name="v1_completed_count" type="BIGINT"/>
+            <column name="v1_throughput_rps" type="DOUBLE PRECISION"/>
+            <column name="v1_refusal_pct" type="DOUBLE PRECISION"/>
+            <column name="v1_offered_rps" type="DOUBLE PRECISION"/>
+            <column name="v1_rising" type="BOOLEAN"/>
+            <column name="v1_pool_at_limit" type="BOOLEAN"/>
+            <column name="v1_pool_behind" type="BOOLEAN"/>
+            <column name="v1_baseline_p95_ms" type="BIGINT"/>
+        </createTable>
+        <addUniqueConstraint tableName="stress_window" columnNames="execution_id, window_index"
+                             constraintName="uq_stress_window_execution_index"/>
+        <sql>
+            ALTER TABLE stress_window ADD CONSTRAINT ck_stress_window_index CHECK (window_index &gt;= 0);
+            ALTER TABLE stress_window ADD CONSTRAINT ck_stress_window_bounds CHECK (end_second &gt; start_second);
+        </sql>
+        <addColumn tableName="execution">
+            <column name="stress_window_status" type="VARCHAR(20)"/>
+            <column name="stress_windows_written" type="BIGINT"/>
+            <column name="stress_windows_lost" type="BIGINT"/>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

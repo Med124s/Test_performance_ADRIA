@@ -76,6 +76,7 @@ public class ExecutionController {
     private final com.loadpilot.backend.service.impl.ExecutionKeepService keepService;
     private final com.loadpilot.backend.service.report.pdf.ReportPdfService reportPdfService;
     private final com.loadpilot.backend.service.report.export.ReportExportService reportExportService;
+    private final com.loadpilot.backend.service.execution.capacity.StressWindowStore stressWindowStore;
 
     @GetMapping
     @Operation(summary = "Lister les executions", description = "Filtrable par scenarioId, les plus recentes en premier.")
@@ -249,6 +250,16 @@ public class ExecutionController {
     @ApiResponse(responseCode = "404", description = "Execution introuvable")
     public com.loadpilot.backend.dto.response.ExecutionTimelineResponse timeline(@PathVariable UUID id) {
         return timelineService.timeline(id);
+    }
+
+    @GetMapping("/{id}/stress-windows")
+    @Operation(summary = "Historique des fenetres d'un test de stress",
+            description = "Fenetres de 5 s enregistrees pendant le test (mesures et photographie passive des verdicts de la V1), "
+                    + "statut de l'historique, fenetres ecrites, perdues et manquantes. available = false sans historique "
+                    + "(mode manuel, execution anterieure).")
+    @ApiResponse(responseCode = "404", description = "Execution introuvable")
+    public com.loadpilot.backend.dto.response.StressWindowHistoryResponse stressWindows(@PathVariable UUID id) {
+        return stressWindowStore.history(id);
     }
 
     @GetMapping("/{id}/results/{resultId}/detail")

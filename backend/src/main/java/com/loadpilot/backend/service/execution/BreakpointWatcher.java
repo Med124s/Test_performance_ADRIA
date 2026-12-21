@@ -40,12 +40,48 @@ public final class BreakpointWatcher {
         void stop();
     }
 
+    /** Fin de la surveillance : decision transmise, arret (fin du test, annulation, arret demande) ou erreur. */
+    public enum WatchEnd {
+        RUPTURED, BASELINE_UNUSABLE, INCONCLUSIVE, STOPPED, ERROR;
+
+        static WatchEnd of(Outcome outcome) {
+            return switch (outcome) {
+                case Ruptured r -> RUPTURED;
+                case BaselineUnusable u -> BASELINE_UNUSABLE;
+                case Inconclusive i -> INCONCLUSIVE;
+            };
+        }
+    }
+
+    /**
+     * Recepteur passif (historique des fenetres) : chaque fenetre jugee, au moment du jugement, puis une fois la fin de
+     * la surveillance. Il ne doit que deposer en memoire, sans attendre ; une exception est journalisee une fois et
+     * ignoree. Il ne change aucune decision.
+     */
+    public interface Observer {
+        void onJudged(V1WindowSnapshot snapshot);
+
+        void onEnded(WatchEnd end);
+    }
+
+    /** stop() avec un recepteur : attente maximale de la fin de la surveillance, pour qu'elle lui soit signalee. */
+    static final long STOP_JOIN_MS = 2000;
+
     private final RunningExecutionHandle handle;
+    private final Observer observer;
+    private boolean observerFailed;
+    private boolean endSignalled;
     private BreakpointDetector detector;
     private long nextWindowStart = StressSettings.WARMUP_SECONDS + StressSettings.BASELINE_SECONDS;
 
     BreakpointWatcher(RunningExecutionHandle handle) {
+        this(handle, null);
+    }
+
+    /** "observer" : recepteur passif, null pour aucun (comportement identique). */
+    BreakpointWatcher(RunningExecutionHandle handle, Observer observer) {
         this.handle = handle;
+        this.observer = observer;
     }
 
     /** Un passage : decision, ou null tant que rien n'est decide (ou que le moteur n'a pas demarre). */
@@ -67,6 +103,7 @@ public final class BreakpointWatcher {
             BreakpointDetector.WindowView view = view(live, ramp, nextWindowStart);
             nextWindowStart += StressSettings.WINDOW_SECONDS;
             BreakpointDetector.Breakpoint breakpoint = detector.onWindow(view);
+            observe(view, ramp, now);
             if (breakpoint != null) return new Ruptured(breakpoint);
         }
         InjectorTrack injector = handle.injector();
@@ -105,15 +142,55 @@ public final class BreakpointWatcher {
                 + " du début, avant tout signe de rupture de l'application.";
     }
 
+    /** Photographie passive de la fenetre que la V1 vient de juger, deposee chez le recepteur ; sans effet sur la detection. */
+    private void observe(BreakpointDetector.WindowView view, StressRamp ramp, long judgedAtSecond) {
+        if (observer == null) return;
+        try {
+            observer.onJudged(V1WindowSnapshot.of(detector, view, ramp, judgedAtSecond));
+        } catch (RuntimeException e) {
+            observerFailed(e);
+        }
+    }
+
+    /** Fin de la surveillance signalee une seule fois au recepteur. */
+    void ended(WatchEnd end) {
+        if (observer == null || endSignalled) return;
+        endSignalled = true;
+        try {
+            observer.onEnded(end);
+        } catch (RuntimeException e) {
+            observerFailed(e);
+        }
+    }
+
+    private void observerFailed(RuntimeException e) {
+        if (observerFailed) return;
+        observerFailed = true;
+        log.warn("Historique des fenêtres : récepteur en erreur ({}), ignoré ; détection inchangée.", e.getClass().getSimpleName());
+    }
+
     /** Surveille "handle" jusqu'a une decision (transmise une fois a onOutcome), l'arret, la fin ou l'annulation. */
     public static Session start(RunningExecutionHandle handle, Consumer<Outcome> onOutcome) {
-        BreakpointWatcher watcher = new BreakpointWatcher(handle);
+        return start(handle, onOutcome, null);
+    }
+
+    /**
+     * Comme start(handle, onOutcome), avec un recepteur passif ("observer", null : aucun). Avec un recepteur, stop()
+     * attend la fin de la surveillance (au plus STOP_JOIN_MS), pour qu'elle lui soit signalee avant la fermeture de
+     * l'historique ; les decisions et leur moment sont inchanges.
+     */
+    public static Session start(RunningExecutionHandle handle, Consumer<Outcome> onOutcome, Observer observer) {
+        BreakpointWatcher watcher = new BreakpointWatcher(handle, observer);
         Thread thread = Thread.ofVirtual().name("breakpoint-watcher").start(() -> {
+            WatchEnd end = WatchEnd.STOPPED;
             try {
                 while (!handle.isCancelled() && !handle.isStopRequested()) {
                     Thread.sleep(CHECK_INTERVAL_MS);
                     Outcome outcome = watcher.step();
                     if (outcome != null && !handle.isCancelled() && !handle.isStopRequested()) {
+                        // Plus aucune fenetre ne sera jugee : fin signalee avant la suite de la decision.
+                        end = WatchEnd.of(outcome);
+                        watcher.ended(end);
                         onOutcome.accept(outcome);
                         return;
                     }
@@ -121,9 +198,22 @@ public final class BreakpointWatcher {
             } catch (InterruptedException e) {
                 // stop() : fin de l'execution.
             } catch (RuntimeException e) {
+                if (end == WatchEnd.STOPPED) end = WatchEnd.ERROR;
                 log.warn("Détection du point de rupture interrompue : {}", e.getClass().getSimpleName());
+            } finally {
+                watcher.ended(end);
             }
         });
-        return thread::interrupt;
+        if (observer == null) return thread::interrupt;
+        return () -> {
+            thread.interrupt();
+            try {
+                if (!thread.join(java.time.Duration.ofMillis(STOP_JOIN_MS))) {
+                    log.warn("Historique des fenêtres : fin de la surveillance non confirmée après {} ms.", STOP_JOIN_MS);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
     }
 }
