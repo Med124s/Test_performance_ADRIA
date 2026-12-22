@@ -33,15 +33,20 @@ class PacingGateLatenessTest {
 
     @Test
     void takerWaitingForItsSlot_reportsTheWakeLag() {
-        // Porte fixe sur l'horloge reelle : 20 req/s, second creneau 50 ms apres le premier.
-        PacingGate gate = new PacingGate(20);
+        // Porte fixe sur l'horloge reelle : 20 req/s, premier creneau a sa creation, second 50 ms apres. Preneur cree et
+        // mesure demarree avant la porte, rien entre les deux acquire : le chargement des classes (JVM froide) ne mange
+        // pas l'attente.
         List<Taken> taken = new ArrayList<>();
-
-        assertThat(gate.acquire((late, slept) -> taken.add(new Taken(late, slept)))).isTrue();
+        PacingGate.Lateness lateness = (late, slept) -> taken.add(new Taken(late, slept));
         long start = System.nanoTime();
-        assertThat(gate.acquire((late, slept) -> taken.add(new Taken(late, slept)))).isTrue();
+        PacingGate gate = new PacingGate(20);
+        boolean first = gate.acquire(lateness);
+        boolean second = gate.acquire(lateness);
+        long elapsed = System.nanoTime() - start;
 
-        assertThat(System.nanoTime() - start).as("rythme inchange : attente du creneau").isGreaterThanOrEqualTo(30 * MS);
+        assertThat(first).isTrue();
+        assertThat(second).isTrue();
+        assertThat(elapsed).as("rythme inchange : attente du creneau").isGreaterThanOrEqualTo(45 * MS);
         assertThat(taken).hasSize(2);
         assertThat(taken.get(1).slept()).isTrue();
         assertThat(taken.get(1).lateNanos()).isBetween(0L, TimeUnit.SECONDS.toNanos(1));
