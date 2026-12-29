@@ -77,6 +77,7 @@ public class ExecutionController {
     private final com.loadpilot.backend.service.report.pdf.ReportPdfService reportPdfService;
     private final com.loadpilot.backend.service.report.export.ReportExportService reportExportService;
     private final com.loadpilot.backend.service.execution.capacity.StressWindowStore stressWindowStore;
+    private final com.loadpilot.backend.service.execution.capacity.observation.ErrorObservationService errorObservationService;
 
     @GetMapping
     @Operation(summary = "Lister les executions", description = "Filtrable par scenarioId, les plus recentes en premier.")
@@ -260,6 +261,16 @@ public class ExecutionController {
     @ApiResponse(responseCode = "404", description = "Execution introuvable")
     public com.loadpilot.backend.dto.response.StressWindowHistoryResponse stressWindows(@PathVariable UUID id) {
         return stressWindowStore.history(id);
+    }
+
+    @GetMapping("/{id}/error-observation")
+    @Operation(summary = "Observation experimentale du critere d'erreurs techniques (mode stress V2, non decisionnelle)",
+            description = "Calculee a la lecture sur l'historique des fenetres, avec des reglages provisoires : verdicts par "
+                    + "fenetre (A1, A2, A3), points de degradation et de defaillance observes. decisional = false : sans "
+                    + "aucun effet sur le statut de l'execution, qui reste celui de la V1.")
+    @ApiResponse(responseCode = "404", description = "Execution introuvable")
+    public com.loadpilot.backend.dto.response.ErrorObservationResponse errorObservation(@PathVariable UUID id) {
+        return errorObservationService.observe(id);
     }
 
     @GetMapping("/{id}/results/{resultId}/detail")

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Statut** | Plan validé ; phase P0 réalisée, P1 réalisée, revue terminée ; P2 réalisée et validée (21/12/2026) ; conception P3 largement validée (24/12/2026) mais **non close** : critère d'erreurs formalisé le 28/12/2026 avec une garantie conditionnelle dont le domaine reste à mesurer sur des cibles réelles ; décisions D-ERR restantes et C_eff ouvertes ; réalisation non commencée |
+| **Statut** | Plan validé ; phase P0 réalisée, P1 réalisée, revue terminée ; P2 réalisée et validée (21/12/2026) ; conception P3 largement validée (24/12/2026) mais **non close** : critère d'erreurs formalisé le 28/12/2026 avec une garantie conditionnelle dont le domaine reste à mesurer sur des cibles réelles ; décisions D-ERR restantes et C_eff ouvertes ; réalisation non commencée, sauf la sous-phase **P3-ERR** (29/12/2026, hors de l'ordre prévu) : critère d'erreurs techniques en observation, avec des valeurs provisoires fixées avant les mesures M0 à M13 |
 | **Objet** | Découvrir automatiquement la capacité réelle d'une application cible, sans connaître ses limites : capacité maximale soutenable, dégradation, saturation, défaillance |
 | **Point de départ** | Audit du mode actuel (V1) : mécanique solide mais un seul point (dégradation franche), arrêt immédiat, erreurs 500 ignorées, pas d'affinage |
 | **Références chiffrées** | [REFERENCES_POINT_DE_RUPTURE_V2.md](REFERENCES_POINT_DE_RUPTURE_V2.md) (vérité terrain des cibles témoins, essais V1) |
@@ -416,7 +416,7 @@ Chaque phase : suite de tests verte (backend `mvn -o test` poste éveillé, fron
 | **P0** | Préparation | Décisions intégrées (ce document) ; modèles témoins `errors`, `ratelimit`, `queue`, erreurs sur les lectures + tests ; sonde de vérité terrain ; mesures de référence ; essais V1 R1-R8 | — | S | **réalisée** (17/12/2026) : R1 refait (+10), R6 redéfini (`ERROR_RATE_READS`, D16) et refait, D15 intégrée (§3.4) |
 | **P1** | Mesures | `FailureKind`, `AuxiliaryKind`, compteurs (lancées, auxiliaires et leurs échecs par type, VUs créés, classes, en cours ; D15), P99, histogramme 5 %, retard de réveil, CPU machine, GC — **aucun changement de comportement** | P0 | M | |
 | **P2** | Historique des fenêtres | `WindowMetrics`, `WindowSampler`, `StressWindowRecorder`, photographie passive des verdicts V1, migration 052, endpoint ; exécutions stress seulement, **V1 comprise** ; `ReportSnapshot` et types frontend reportés (voir « P2 en détail ») | P1 | M | réalisée, validée le 21/12/2026 |
-| **P3** | **Observation seule** (précision E) | N1, N2 et journal de la montée (migration 053) ; `BaselineProfile`, `ThroughputTrend`, `ProportionTest`, détecteurs, `CapacityAnalyzer` calculé après le test, endpoint d'observation ; validation statistique hors charge ; calibrage ; courbe de capacité (P3e-A) ; la V1 décide seule (voir « P3 en détail ») | P2 | L | conception non close : critère d'erreurs formalisé (28/12/2026), domaine de garantie à mesurer ; D-ERR restantes et C_eff ouverts |
+| **P3** | **Observation seule** (précision E) | N1, N2 et journal de la montée (migration 053) ; `BaselineProfile`, `ThroughputTrend`, `ProportionTest`, détecteurs, `CapacityAnalyzer` calculé après le test, endpoint d'observation ; validation statistique hors charge ; calibrage ; courbe de capacité (P3e-A) ; la V1 décide seule (voir « P3 en détail ») | P2 | L | conception non close : critère d'erreurs formalisé (28/12/2026), domaine de garantie à mesurer ; D-ERR restantes et C_eff ouverts ; sous-phase P3-ERR réalisée hors ordre (29/12/2026, voir « P3-ERR ») |
 | **P4** | Santé de LoadPilot | `LoadPilotHealth`, fenêtres « limitées par LoadPilot » | P1 (parallèle à P3) | S | |
 | **P5** | Moteur V2 | `StressTuning`, `stress_algorithm` (055), points `stress_point` (054), `DiscoveryPlan`, phases `StressRamp`, résultat et statut V2, `breakpoint_*` depuis la défaillance, correctif durée maximale ; activé par `LOADPILOT_STRESS_ALGORITHM=v2` | P3 (sortie validée), P4 | L | |
 | **P6** | Suivi en direct | état, séries en cours, graphe envoyé / traité / réussi, frise V2 | P2, P5 | M | |
@@ -596,14 +596,14 @@ Mesure d'impact (`StressWindowImpactTest`, serveur local à 5 ms, 12 cœurs, mé
 
 Retard de réveil P95 identique (15,4 ms, résolution de la minuterie de Windows) ; départs en retard 10 → 9 en montée, 0 à débit fixe. Montée : débit offert identique seconde par seconde sur les 6 essais, fin `TARGET_RPS` à 79 s pour tous. Lecture d'une fenêtre sur un anneau plein (300 s à 500 req/s) : `LiveStats.window` 16 µs en médiane (P99 97 µs) ; lecture complète `WindowMetrics.read` 66 µs (P99 268 µs), 37,6 Ko alloués ; mise en colonnes 16 Ko ; une fois toutes les 5 s. Les écarts de CPU et de GC sont dans la dispersion entre paires (par exemple GC à 500 req/s : 33 à 57 ms sans historique, 40 à 75 ms avec).
 
-### P3 en détail : observation seule (précision E) — conception non close, réalisation non commencée
+### P3 en détail : observation seule (précision E) — conception non close, réalisation non commencée (sauf P3-ERR)
 
 Conception arrêtée au fil de revues contradictoires (21 au 24/12/2026). Le 24/12/2026, plusieurs décisions l'ont complétée : horloge unique par exécution (garantie structurelle), règle G = 2, statuts V / F / NA / DM par critère, définition conservatrice de « stable » avec la condition 4, DM avant NA. Le 28/12/2026, quatre décisions ont fixé le critère d'erreurs : unité « opération », verdict par fenêtre (une fenêtre seule ne confirme jamais), échelle logit si la variabilité est multiplicative, aucune estimation de la variabilité sur l'exécution et une garantie explicitement conditionnelle et bornée (P3.6). Après l'audit et le contre-audit de cette formalisation, la zone grise et le critère B ont été supprimés le même jour. **Décisions ouvertes** :
 - D-ERR restantes : test de la part binomiale A2, variance de A3 (Wald ou sous l'hypothèse nulle), κ, découplage de l'admissibilité ;
 - part des critères d'erreurs dans le budget ;
 - C_eff, retenu provisoirement à 6, à confirmer.
 
-Le calibrage de conception du 24/12/2026 (P3.12) et les revues du 28/12/2026 les documentent. **La conception reste ouverte jusqu'à la mesure réelle du domaine de garantie** (P3.6, « Ce qui reste à mesurer ») et jusqu'à ces décisions. Elle remplace la version courte précédente. Aucune ligne de code P3 n'existe ; chaque sous-phase (P3.11) attend une autorisation explicite.
+Le calibrage de conception du 24/12/2026 (P3.12) et les revues du 28/12/2026 les documentent. **La conception reste ouverte jusqu'à la mesure réelle du domaine de garantie** (P3.6, « Ce qui reste à mesurer ») et jusqu'à ces décisions. Elle remplace la version courte précédente. Seule la sous-phase P3-ERR (critère d'erreurs en observation, 29/12/2026, voir « P3-ERR » après P3.11) a du code ; chaque autre sous-phase (P3.11) attend une autorisation explicite.
 
 Repères utilisés ci-dessous : **[M]** garantie démontrée ; **[C]** garantie lue dans le code ; **[E]** hypothèse externe (JVM, système, modèle de simulation).
 
@@ -1391,6 +1391,44 @@ Hors de K, rapportés sans décider : ρ = 0 (identique à S1) ; hors nominal ρ
 - **Minimum pour la démonstration** : P3a à P3c, P3e-A, calibrage réduit (R1, R2, R3, R4 une fois chacun) ; P3e-B si le go est obtenu à temps.
 - **Estimation** : 6 à 7 jours de travail, cycles de validation compris ; le principal risque de calendrier est P3d.
 - Chaque sous-phase suit le cycle de P2 : validation, réalisation, tests verts, commit isolé proposé et validé avant poussée.
+
+#### P3-ERR — critère d'erreurs techniques en observation (29/12/2026, hors de l'ordre prévu)
+
+**Déviation assumée, décidée le 29/12/2026.** Cette sous-phase est réalisée avant P3a, donc avant la campagne de mesures M0 à M13 et avant les décisions D-ERR. P3.6 disait qu'« aucune valeur n'est retenue avant les mesures » : ici, des valeurs **provisoires** sont fixées dans le code, pour que le critère soit calculable et observable dès maintenant. Elles sont **à recalibrer sur une cible réelle** quand M0 à M13 seront faites ; jusque-là, aucune garantie du point 5 n'est établie.
+
+**Ce qui est fait**
+
+- Calcul **à la lecture**, sur l'historique P2 (`stress_window`), sans stockage : mêmes fenêtres (jamais modifiées) et même version de réglages donnent le même résultat. Aucune migration.
+- Paquet `service.execution.capacity.observation` : `StatMath` (Φ⁻¹ par AS241, queue binomiale en `StrictMath`, recalcul exact en rationnels près du seuil, P3.8), `ErrorCriterionSettings`, `ErrorWindow` (entrée sans aucun champ V1), `TechnicalErrorCriterion` (A1 en entiers, A2, A3, verdicts V / F / DM, absente, séries G = 2), `ErrorObservationService`.
+- API : `GET /api/executions/{id}/error-observation`, mêmes droits que `stress-windows`. Réponse avec `decisional: false`, le libellé « Observation expérimentale V2 — critère d'erreurs techniques, sans effet sur le statut de l'exécution », l'état (`COMPLETE`, `TRUNCATED_BY_V1_STOP`, `INCOMPLETE_HISTORY`, `BASELINE_UNUSABLE`, `NOT_AVAILABLE`), les réglages et leur version, la référence, les verdicts par fenêtre et les points observés.
+- Aucun affichage : ni carte de résultat, ni page Détail, ni rapport, ni PDF, ni série, ni comparaison. Aucun champ ajouté à `execution`.
+- **V1 inchangée** : aucun fichier de la V1 ni de P2 n'est modifié (seul `ExecutionController` reçoit l'endpoint) ; le calcul ne tourne jamais pendant un test. `ObservationSeparationTest` vérifie dans le code source que seul le contrôleur utilise le paquet, et que l'observation ne lit jamais les verdicts V1.
+
+**Valeurs provisoires (version `P3-ERR-1`)**
+
+| Choix ouvert | Valeur | Raison |
+|---|---|---|
+| Variance de A3 | sous l'hypothèse nulle | niveau par fenêtre jamais au-dessus de α/T dans les cas calculés ; Wald le dépasse sur les petits effectifs |
+| κ | 4 | robuste hors du domaine et avec des queues lourdes ; coûteux en sensibilité |
+| τ | 0,1 (logit) | valeur des simulations de référence |
+| α | 1 % | tout le budget au critère d'erreurs, seul critère V2 existant |
+| T | 712 fenêtres (3 600 s), z* = 4,18842 | durée maximale par défaut ; au-delà de 712 fenêtres jugées, la réponse signale « garantie non applicable » |
+| A2 | queue binomiale X au seuil Φ(−3) | test en place tant que Fisher n'est pas décidé |
+| Échelle | logit | défaut provisoire en attendant M5 |
+
+**Autres choix de cette sous-phase**
+
+- **Référence non enrichie** : seulement la référence de départ (fenêtres 2 à 7). L'admissibilité de la référence cumulée exige des fenêtres « stables » pour tous les critères V2, qui n'existent pas encore. Conséquences : l'apprentissage d'un escalier par la référence (point 6) ne se produit pas ; un écart de niveau naturel entre 2 req/s et la montée (contraire à H4) peut, lui, ressembler à une hausse. Les deux points sont rappelés dans la réponse.
+- **Mesures de version 1 acceptées**, avec la mention « mesures de version 1 » : le critère n'utilise que les comptes par nature d'échec, les résultats et le marqueur de fenêtre partielle, déjà présents en version 1. Cela s'écarte du tableau de compatibilité de P3.3 (`NOT_AVAILABLE` pour l'analyse complète), qui reste valable pour les autres détecteurs.
+- **Unité « opération » sans N3** : en mode stress, le rejeu après un 429 est désactivé (`ThrottlePolicy.DISABLED`), donc une tentative est une opération. Garde-fou : une fenêtre avec `throttle_replays_count > 0` est DM. nₖ = résultats − `NOT_SENT` − `INTERRUPTED` ; eₖ = résultats en erreur technique (`FailureKind.technical()`).
+- **Fenêtres non jugées (DM)** : partielle, moins de 20 opérations, ou rejeux après un 429. Une fenêtre absente de l'historique remet les séries à zéro.
+- **Référence inexploitable** : moins de 30 réponses ou moins de 90 % de réussites sur les fenêtres 2 à 7 (D9) ; fenêtre de référence absente ou partielle : `INCOMPLETE_HISTORY`, sans verdict.
+
+**Sensibilité constatée avec ces valeurs**
+
+Avec une référence propre de 60 opérations (30 s à 2 req/s), le terme 1/N de la variance domine : A3 n'est vrai qu'à partir d'environ 28 % d'erreurs pour une fenêtre de 25 opérations, 12 % pour 100, 8,6 % pour 325 et 7,7 % pour 1 000 (calcul exact sur la formule, hors Java). Un cas comme R4 (9 % d'erreurs vers 65 req/s, environ 325 opérations par fenêtre) est donc vu de justesse en défaillance ; une hausse de quelques points ne l'est pas. C'est une conséquence directe de la référence courte et non enrichie, à reprendre avec la référence cumulée (P3b) et le recalibrage.
+
+**Tests** : `StatMathTest` (z* comparé à des valeurs calculées à 80 chiffres hors Java, queues comparées au calcul rationnel exact), `TechnicalErrorCriterionTest` (G1 à G14, A1 entier, valeurs de A3 calculées hors Java, cas R4, « aucune erreur ⇒ jamais vrai »), `ErrorObservationServiceTest` (états, comptes, notes, limite T), `ErrorObservationEndpointTest` (historique réellement enregistré en H2 : 40 % de 500 rapides à partir de 50 s, que la V1 ne voit pas ; dégradation et défaillance confirmées en fenêtre 12, début en 10 ; statut de l'exécution inchangé), `ObservationSeparationTest`.
 
 #### P3.12 Calibrage de conception D-ERR et C_eff (24/12/2026)
 
