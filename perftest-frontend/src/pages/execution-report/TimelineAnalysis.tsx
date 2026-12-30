@@ -10,7 +10,6 @@ import { ERROR_COLORS, STEP_COLORS, StressMarks, errorsByType, formatT, isLongRu
 import { STRESS_RAMP } from '../scenario-wizard/wizardModel'
 import { formatElapsed, formatRps } from '../../utils/stressResult'
 import StepEvolutionTable from './StepEvolutionTable'
-import { formatMs } from '../../utils/numberFormat'
 import { MONITORING_SCOPE_TEXT, MONITORING_TYPE_LABELS } from '../../components/application-monitoring/monitoringModel'
 import './timelineAnalysis.css'
 
@@ -46,39 +45,6 @@ const pauseShading: Plugin<'line' | 'bar'> = {
       if (!r) return
       ctx.fillStyle = `rgba(148, 163, 184, ${0.15 + 0.25 * r})`
       ctx.fillRect(x.getPixelForValue(i) - width / 2, chartArea.top, width, chartArea.bottom - chartArea.top)
-    })
-    ctx.restore()
-  },
-}
-
-// Repères des requêtes la plus lente (rouge) et la plus rapide (vert) sur la courbe P95.
-type ExtremeMark = { bucket: number; label: string; color: string }
-const extremeMarkers: Plugin<'line'> = {
-  id: 'extremeMarkers',
-  afterDatasetsDraw(chart, _args, options) {
-    const marks = (options as { marks?: ExtremeMark[]; p95?: (number | null)[] }).marks ?? []
-    const p95 = (options as { p95?: (number | null)[] }).p95 ?? []
-    const x = chart.scales.x
-    const y = chart.scales.yMs
-    if (!x || !y || marks.length === 0) return
-    const { ctx, chartArea } = chart
-    ctx.save()
-    marks.forEach((m, i) => {
-      const px = x.getPixelForValue(m.bucket)
-      const value = p95[m.bucket]
-      const py = value == null ? chartArea.bottom - 8 : y.getPixelForValue(value)
-      ctx.beginPath()
-      ctx.arc(px, py, 6, 0, Math.PI * 2)
-      ctx.fillStyle = m.color
-      ctx.fill()
-      ctx.lineWidth = 2
-      ctx.strokeStyle = '#ffffff'
-      ctx.stroke()
-      ctx.font = '600 11px system-ui, sans-serif'
-      ctx.fillStyle = m.color
-      const textWidth = ctx.measureText(m.label).width
-      const tx = Math.min(Math.max(px - textWidth / 2, chartArea.left), chartArea.right - textWidth)
-      ctx.fillText(m.label, tx, Math.max(chartArea.top + 10, py - 12 - i * 14))
     })
     ctx.restore()
   },
@@ -163,10 +129,6 @@ export default function TimelineAnalysis({ executionId, stress }: { executionId:
   const grid = 'rgba(148, 163, 184, 0.18)'
   const bucket = tl.bucketSeconds
   const pausePluginOptions = { ratios: tl.pausedRatio }
-  const extremeMarks: ExtremeMark[] = [
-    ...(tl.slowest ? [{ bucket: tl.slowest.bucket, label: `Plus lente : ${formatMs(tl.slowest.responseTimeMs)}`, color: '#DC2626' }] : []),
-    ...(tl.fastest ? [{ bucket: tl.fastest.bucket, label: `Plus rapide : ${formatMs(tl.fastest.responseTimeMs)}`, color: '#16A34A' }] : []),
-  ]
   const marks = stress ? stressMarks(tl.t, stress, STRESS_RAMP.warmupSeconds, STRESS_RAMP.warmupSeconds + STRESS_RAMP.baselineSeconds) : null
   const stressPluginOptions = { marks, onsetLabel: stress?.offeredRps != null ? `Début de la rupture (${formatRps(stress.offeredRps)})` : undefined }
   const xScale = { ticks: { color: text, maxTicksLimit: 12, maxRotation: 0 }, grid: { display: false }, title: { display: true, text: bucket > 1 ? `Temps (intervalles de ${bucket} s)` : 'Temps', color: text } }
@@ -189,7 +151,6 @@ export default function TimelineAnalysis({ executionId, stress }: { executionId:
     plugins: {
       legend,
       pauseShading: pausePluginOptions,
-      extremeMarkers: { marks: extremeMarks, p95: tl.p95Ms },
       stressMarkers: stressPluginOptions,
       tooltip: {
         callbacks: {
@@ -290,19 +251,12 @@ export default function TimelineAnalysis({ executionId, stress }: { executionId:
           <h5 className="ta-title mb-0"><i className="bi bi-graph-up text-primary me-2"></i>Utilisateurs, débit et temps de réponse</h5>
           <label className="ta-check"><input type="checkbox" className="form-check-input m-0" checked={showAvg} onChange={(e) => setShowAvg(e.target.checked)} /> Afficher la moyenne</label>
         </div>
-        <div className="ta-chart"><Line data={globalData} options={globalOptions} plugins={[pauseShading as Plugin<'line'>, extremeMarkers, stressMarkers]} /></div>
+        <div className="ta-chart"><Line data={globalData} options={globalOptions} plugins={[pauseShading as Plugin<'line'>, stressMarkers]} /></div>
         {marks && stress && (
           <p className="ta-note mb-0 mt-2" data-testid="stress-legend">
             <span className="ta-dot" style={{ background: 'rgba(34, 197, 94, 0.5)' }}></span>Zone verte : mesure de référence ({STRESS_RAMP.baselineSeconds} s à {STRESS_RAMP.baselineRps} req/s).
             {stress.outcome === 'BREAKPOINT' && <>{' '}<span className="ta-dot" style={{ background: STRESS_ONSET_COLOR }}></span>Début de la rupture à {formatElapsed(stress.onsetSeconds)}
               {' '}(<span className="ta-dot" style={{ background: STRESS_CONFIRMED_COLOR }}></span>confirmée à {formatElapsed(stress.detectedSeconds)}).</>}
-          </p>
-        )}
-        {extremeMarks.length > 0 && (
-          <p className="ta-note mb-0 mt-2" data-testid="extreme-legend">
-            {tl.slowest && <><span className="ta-dot" style={{ background: '#DC2626' }}></span>Requête la plus lente : {formatMs(tl.slowest.responseTimeMs)} à {formatT(tl.t[tl.slowest.bucket] ?? 0, long)}{bucket > 1 ? ` (+${bucket} s)` : ''}. </>}
-            {tl.fastest && <><span className="ta-dot" style={{ background: '#16A34A' }}></span>Requête la plus rapide : {formatMs(tl.fastest.responseTimeMs)} à {formatT(tl.t[tl.fastest.bucket] ?? 0, long)}{bucket > 1 ? ` (+${bucket} s)` : ''}.</>}
-            {' '}Cliquez sur les cartes Minimum et Maximum en haut du rapport pour le détail.
           </p>
         )}
       </div>

@@ -156,12 +156,12 @@ describe('Analyse dans le temps', () => {
     expect(screen.getAllByTestId('line')).toHaveLength(2)
   })
 
-  it('repères des requêtes la plus lente et la plus rapide sur le graphique global', async () => {
+  it('graphique global sans repère ni légende des requêtes extrêmes (détail dans les cartes Minimum et Maximum)', async () => {
     api.getTimeline.mockResolvedValue(timeline({ slowest: { bucket: 2, responseTimeMs: 1234, atSeconds: 2.4 }, fastest: { bucket: 0, responseTimeMs: 3, atSeconds: 0.2 } }))
     render(<TimelineAnalysis executionId="ex-1" />)
-    const legend = await screen.findByTestId('extreme-legend')
-    expect(legend.textContent).toMatch(/Requête la plus lente : 1\s234 ms à 2 s/)
-    expect(legend.textContent).toMatch(/Requête la plus rapide : 3 ms à 0 s/)
+    await screen.findAllByTestId('line')
+    expect(screen.queryByText(/Requête la plus (lente|rapide)/)).toBeNull()
+    expect(screen.queryByText(/Cliquez sur les cartes Minimum et Maximum/)).toBeNull()
   })
 
   it('CPU et RAM de l’application testée sur le même axe du temps ; sans monitoring : explication', async () => {
