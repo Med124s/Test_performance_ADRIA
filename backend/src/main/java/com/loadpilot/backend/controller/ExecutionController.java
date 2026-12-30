@@ -78,6 +78,7 @@ public class ExecutionController {
     private final com.loadpilot.backend.service.report.export.ReportExportService reportExportService;
     private final com.loadpilot.backend.service.execution.capacity.StressWindowStore stressWindowStore;
     private final com.loadpilot.backend.service.execution.capacity.observation.ErrorObservationService errorObservationService;
+    private final com.loadpilot.backend.service.execution.capacity.observation.InjectionFidelityService injectionFidelityService;
 
     @GetMapping
     @Operation(summary = "Lister les executions", description = "Filtrable par scenarioId, les plus recentes en premier.")
@@ -271,6 +272,16 @@ public class ExecutionController {
     @ApiResponse(responseCode = "404", description = "Execution introuvable")
     public com.loadpilot.backend.dto.response.ErrorObservationResponse errorObservation(@PathVariable UUID id) {
         return errorObservationService.observe(id);
+    }
+
+    @GetMapping("/{id}/injection-fidelity")
+    @Operation(summary = "Observation experimentale de la fidelite d'injection (mode stress V2, non decisionnelle)",
+            description = "Calculee a la lecture sur l'historique des fenetres, avec des seuils provisoires : Qi = operations "
+                    + "lancees / debit offert planifie par fenetre, fenetres limitees par LoadPilot et indices de cause. "
+                    + "decisional = false : sans aucun effet sur le statut de l'execution.")
+    @ApiResponse(responseCode = "404", description = "Execution introuvable")
+    public com.loadpilot.backend.dto.response.InjectionFidelityResponse injectionFidelity(@PathVariable UUID id) {
+        return injectionFidelityService.observe(id);
     }
 
     @GetMapping("/{id}/results/{resultId}/detail")

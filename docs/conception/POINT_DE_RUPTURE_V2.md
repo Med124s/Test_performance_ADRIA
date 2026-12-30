@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Statut** | Plan validé ; phase P0 réalisée, P1 réalisée, revue terminée ; P2 réalisée et validée (21/12/2026) ; conception P3 largement validée (24/12/2026) mais **non close** : critère d'erreurs formalisé le 28/12/2026 avec une garantie conditionnelle dont le domaine reste à mesurer sur des cibles réelles ; décisions D-ERR restantes et C_eff ouvertes ; réalisation non commencée, sauf la sous-phase **P3-ERR** (29/12/2026, hors de l'ordre prévu) : critère d'erreurs techniques en observation, avec des valeurs provisoires fixées avant les mesures M0 à M13 |
+| **Statut** | Plan validé ; phase P0 réalisée, P1 réalisée, revue terminée ; P2 réalisée et validée (21/12/2026) ; conception P3 largement validée (24/12/2026) mais **non close** : critère d'erreurs formalisé le 28/12/2026 avec une garantie conditionnelle dont le domaine reste à mesurer sur des cibles réelles ; décisions D-ERR restantes et C_eff ouvertes ; réalisation non commencée, sauf la sous-phase **P3-ERR** (29/12/2026, hors de l'ordre prévu) : critère d'erreurs techniques en observation, avec des valeurs provisoires fixées avant les mesures M0 à M13 ; P4 réalisée en partie avec la sous-phase **P4-QI** (30/12/2026) : fidélité d'injection en observation |
 | **Objet** | Découvrir automatiquement la capacité réelle d'une application cible, sans connaître ses limites : capacité maximale soutenable, dégradation, saturation, défaillance |
 | **Point de départ** | Audit du mode actuel (V1) : mécanique solide mais un seul point (dégradation franche), arrêt immédiat, erreurs 500 ignorées, pas d'affinage |
 | **Références chiffrées** | [REFERENCES_POINT_DE_RUPTURE_V2.md](REFERENCES_POINT_DE_RUPTURE_V2.md) (vérité terrain des cibles témoins, essais V1) |
@@ -417,7 +417,7 @@ Chaque phase : suite de tests verte (backend `mvn -o test` poste éveillé, fron
 | **P1** | Mesures | `FailureKind`, `AuxiliaryKind`, compteurs (lancées, auxiliaires et leurs échecs par type, VUs créés, classes, en cours ; D15), P99, histogramme 5 %, retard de réveil, CPU machine, GC — **aucun changement de comportement** | P0 | M | |
 | **P2** | Historique des fenêtres | `WindowMetrics`, `WindowSampler`, `StressWindowRecorder`, photographie passive des verdicts V1, migration 052, endpoint ; exécutions stress seulement, **V1 comprise** ; `ReportSnapshot` et types frontend reportés (voir « P2 en détail ») | P1 | M | réalisée, validée le 21/12/2026 |
 | **P3** | **Observation seule** (précision E) | N1, N2 et journal de la montée (migration 053) ; `BaselineProfile`, `ThroughputTrend`, `ProportionTest`, détecteurs, `CapacityAnalyzer` calculé après le test, endpoint d'observation ; validation statistique hors charge ; calibrage ; courbe de capacité (P3e-A) ; la V1 décide seule (voir « P3 en détail ») | P2 | L | conception non close : critère d'erreurs formalisé (28/12/2026), domaine de garantie à mesurer ; D-ERR restantes et C_eff ouverts ; sous-phase P3-ERR réalisée hors ordre (29/12/2026, voir « P3-ERR ») |
-| **P4** | Santé de LoadPilot | `LoadPilotHealth`, fenêtres « limitées par LoadPilot » | P1 (parallèle à P3) | S | |
+| **P4** | Santé de LoadPilot | `LoadPilotHealth`, fenêtres « limitées par LoadPilot » | P1 (parallèle à P3) | S | en partie : fidélité d'injection Qi en observation (sous-phase P4-QI, 30/12/2026, voir « P4-QI ») ; `LoadPilotHealth` non commencé |
 | **P5** | Moteur V2 | `StressTuning`, `stress_algorithm` (055), points `stress_point` (054), `DiscoveryPlan`, phases `StressRamp`, résultat et statut V2, `breakpoint_*` depuis la défaillance, correctif durée maximale ; activé par `LOADPILOT_STRESS_ALGORITHM=v2` | P3 (sortie validée), P4 | L | |
 | **P6** | Suivi en direct | état, séries en cours, graphe envoyé / traité / réussi, frise V2 | P2, P5 | M | |
 | **P7** | Rapport, PDF, série, comparaison | `CapacityResultCard`, fenêtres, repères, PDF, CSV, consolidation sur la capacité soutenable | P5 | M | |
@@ -1429,6 +1429,55 @@ Hors de K, rapportés sans décider : ρ = 0 (identique à S1) ; hors nominal ρ
 Avec une référence propre de 60 opérations (30 s à 2 req/s), le terme 1/N de la variance domine : A3 n'est vrai qu'à partir d'environ 28 % d'erreurs pour une fenêtre de 25 opérations, 12 % pour 100, 8,6 % pour 325 et 7,7 % pour 1 000 (calcul exact sur la formule, hors Java). Un cas comme R4 (9 % d'erreurs vers 65 req/s, environ 325 opérations par fenêtre) est donc vu de justesse en défaillance ; une hausse de quelques points ne l'est pas. C'est une conséquence directe de la référence courte et non enrichie, à reprendre avec la référence cumulée (P3b) et le recalibrage.
 
 **Tests** : `StatMathTest` (z* comparé à des valeurs calculées à 80 chiffres hors Java, queues comparées au calcul rationnel exact), `TechnicalErrorCriterionTest` (G1 à G14, A1 entier, valeurs de A3 calculées hors Java, cas R4, « aucune erreur ⇒ jamais vrai »), `ErrorObservationServiceTest` (états, comptes, notes, limite T), `ErrorObservationEndpointTest` (historique réellement enregistré en H2 : 40 % de 500 rapides à partir de 50 s, que la V1 ne voit pas ; dégradation et défaillance confirmées en fenêtre 12, début en 10 ; statut de l'exécution inchangé), `ObservationSeparationTest`.
+
+#### P4-QI — fidélité d'injection en observation (30/12/2026, partie de P4 réalisée avant P3a)
+
+**Ce que c'est.** La part de la charge prévue que LoadPilot a réellement lancée, fenêtre par fenêtre :
+
+> **Qᵢ = opérations lancées / (débit offert moyen × durée de la fenêtre)**
+
+- **Opérations lancées** : `launched_count` de P2 (créneau pris, étape remise à l'envoi ; rejeux après un 429 et nouveaux essais exclus). Ce n'est pas un envoi réseau prouvé (P3.2) : les `NOT_SENT` sont donnés à côté.
+- **Débit offert moyen** : `offered_rps_mean`, la consigne notée chaque seconde (avec la limite de datation décrite en N2).
+- Les requêtes auxiliaires (connexions Session, jetons CSRF) ne passent pas par la cadence en mode stress : elles n'entrent pas dans Qᵢ, et leur nombre est donné à côté.
+
+**Ce qui est fait.** Même cadre que P3-ERR : calcul **à la lecture** sur l'historique P2, fonction pure, sans stockage ni migration ; aucun fichier V1 ni P2 modifié ; `ObservationSeparationTest` couvre les nouvelles classes du paquet `capacity.observation` (`InjectionFidelitySettings`, `InjectionWindow`, `InjectionFidelity`, `InjectionFidelityService`). API : `GET /api/executions/{id}/injection-fidelity`, `decisional: false`, libellé « Observation expérimentale V2 — fidélité d'injection de LoadPilot (opérations lancées / débit offert planifié), sans effet sur le statut de l'exécution ». Aucun affichage. Mesures de version 1 acceptées (mention dans la réponse).
+
+**Règles provisoires (version `P4-QI-1`, décidées le 30/12/2026)**
+
+| Statut | Condition | Raison |
+|---|---|---|
+| non jugée | fenêtre partielle ; consigne notée moins de 5 fois ; moins de **20** opérations attendues | sous 20, une opération pèse plus de 5 % |
+| **limitée par LoadPilot** | lancées < **0,95** × attendues − **1** | seuil de 7.3 ; tolérance d'une opération, car un créneau peut tomber de l'autre côté de la limite d'une fenêtre |
+| rattrapage (information) | lancées > **1,05** × attendues + 1 | jamais observé à ce jour |
+| normale | sinon | |
+
+- **Fenêtre 8** : simple mention « transition ». C'est la première fenêtre de la montée : des créneaux y sont encore réservés à l'espacement de la référence (2 req/s, P3.4). Qᵢ y vaut 0,92 à 0,96 sur les trois exécutions mesurées ; avec la tolérance, elle reste « normale ».
+- **Indices de cause, sans verdict** : réservoir en retard (`pool_behind`) ; départs en retard sur leur créneau ; retard de réveil au P95 au-delà de max(20 ms, 10 % du plus haut P95 des fenêtres 2 à 7), calculé en entiers ; CPU de LoadPilot ≥ 85 % ; GC > 10 % ; requêtes auxiliaires lancées ; `NOT_SENT` ; VUs actifs.
+- **Synthèse** : Qᵢ global (Σ lancées / Σ attendues des fenêtres jugées), Qᵢ minimal et sa fenêtre, nombre de fenêtres limitées et première d'entre elles.
+- Comme P3.1 l'impose, l'indicateur ne lit aucun verdict V1 ; la comparaison avec la V1 ci-dessous est faite à part.
+
+**Mesures sur les trois exécutions disponibles** (29/12/2026, mesures de version 1, cibles simulées)
+
+| Exécution | Qᵢ global | Qᵢ minimal | Fenêtres limitées |
+|---|---|---|---|
+| Démo 3 (429 au-delà de 80 req/s) | 0,995 | 0,920 (fenêtre 8, transition) | aucune |
+| Démo 5 (500 au-delà de 60 req/s, cas R4) | 0,999 | 0,925 (fenêtre 8, transition) | aucune |
+| **Démo 4** (capacité de 50 req/s, Session + CSRF, cas R8) | 0,947 | **0,743 (fenêtre 19)** | **18 et 19** |
+
+**Exemple concret : Démo 4, fenêtre 19 — LoadPilot n'a pas appliqué la charge prévue**
+
+| Fenêtre | Débit offert | Attendues | Lancées | Qᵢ | Départs en retard | Requêtes auxiliaires | VUs actifs | Réservoir en retard |
+|---|---|---|---|---|---|---|---|---|
+| 17 | 50 req/s | 250 | 243 | 0,972 | 7 | 2 | 13 | non |
+| 18 | 55 req/s | 275 | 241 | **0,876** | 30 | 32 | 24 | non |
+| 19 | 60 req/s | 300 | 223 | **0,743** | 28 | 78 | 69 | non |
+
+- **Ce qui s'est passé.** La cible (capacité de 50 req/s) ralentit : P95 de 1 433 ms en fenêtre 19, contre 308 ms à la référence. Les VUs restent bloqués plus longtemps sur chaque réponse, et chaque nouveau VU commence par se connecter : 78 requêtes auxiliaires en fenêtre 19, non pilotées par la cadence, qui chargent aussi la cible. Le réservoir grandit (24 puis 69 VUs), mais à partir d'un temps de réponse moyen en retard sur la réalité : il n'y a pas assez de VUs libres au moment des créneaux. Le moteur ne marque pas le réservoir en retard, puisque la croissance calculée tenait dans la limite permise ; seuls les départs en retard (28 à 30) et Qᵢ le révèlent.
+- **Ce que cela veut dire.** Sur cette fenêtre, **la charge prévue n'a pas été appliquée** : LoadPilot n'a lancé que 74 % de la consigne. Le déficit de débit de la fenêtre ne mesure donc pas la cible ; c'est exactement le cas « fenêtre limitée par LoadPilot » de 7.3, où les critères de débit ne doivent pas être jugés. La cause première reste la lenteur de la cible, qui garde les VUs occupés : Qᵢ dit que **l'injection** a décroché, pas que la cible tient.
+- **Effet sur la V1.** Sur cette même fenêtre, le critère de débit de la V1 était **vrai** (photographie P2), alors que son déficit venait en partie de LoadPilot. Le point officiel de la V1 (58 req/s, début en fenêtre 19) a pourtant été confirmé par le **temps de réponse** (critère vrai en fenêtres 19 à 21 ; P95 de 1 433 ms, 4,7 × la référence, au début), qui est un vrai signal de la cible : le point n'est donc pas faux, mais le critère de débit de cette fenêtre l'aurait été seul.
+- **Pourquoi c'est utile.** Sans Qᵢ, rien dans le résultat ne distingue « la cible ne suit plus » de « LoadPilot n'a pas envoyé ». C'est la donnée qui manquait pour suspendre les critères de débit sur ces fenêtres (P5), et pour signaler que le niveau de charge rapporté n'a pas été réellement appliqué.
+
+**Tests** : `InjectionFidelityTest` (seuil et tolérance, fenêtre 8, rattrapage, fenêtres non jugées, indices de cause, seuil du retard de réveil en entiers, synthèse sur des fenêtres de la forme de Démo 4), `InjectionFidelityServiceTest` (lecture des mesures P2, `NOT_SENT`, états, notes, ordre des fenêtres), `InjectionFidelityEndpointTest` (historique réellement enregistré en H2 : consigne de 10 req/s pour 6 opérations lancées, fenêtres 10 et 11 limitées ; statut de l'exécution inchangé).
 
 #### P3.12 Calibrage de conception D-ERR et C_eff (24/12/2026)
 
