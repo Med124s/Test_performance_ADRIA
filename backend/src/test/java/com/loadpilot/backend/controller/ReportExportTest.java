@@ -219,7 +219,7 @@ class ReportExportTest {
         // Analyse dans le temps : une ligne par periode.
         List<Map<String, String[]>> timeline = rows(files.get("xl/worksheets/sheet4.xml"));
         assertThat(timeline.get(0).values().stream().map(c -> c[2]).toList()).containsExactly("Temps depuis le début (s)", "Heure", "VU actifs",
-                "Requêtes", "Débit (req/s)", "Temps moyen (ms)", "P95 (ms)", "Erreurs", "CPU (% d’un cœur)", "RAM (Mo)");
+                "Requêtes", "Débit (req/s)", "Temps moyen (ms)", "P95 (ms)", "P99 (ms)", "Erreurs", "CPU (% d’un cœur)", "RAM (Mo)");
         assertThat(timeline.size()).isGreaterThan(1);
         assertThat(timeline.get(1).get("B")[0]).isEqualTo("5");
 
@@ -258,7 +258,7 @@ class ReportExportTest {
 
         String timeline = new String(perform(get("/api/executions/" + id + "/report/export").param("table", "timeline"), null, AS_VIEWER)
                 .getContentAsByteArray(), StandardCharsets.UTF_8).substring(1);
-        assertThat(timeline.split("\r\n")[0]).isEqualTo("Temps depuis le début (s);Heure;VU actifs;Requêtes;Débit (req/s);Temps moyen (ms);P95 (ms);Erreurs;CPU (% d’un cœur);RAM (Mo)");
+        assertThat(timeline.split("\r\n")[0]).isEqualTo("Temps depuis le début (s);Heure;VU actifs;Requêtes;Débit (req/s);Temps moyen (ms);P95 (ms);P99 (ms);Erreurs;CPU (% d’un cœur);RAM (Mo)");
         assertThat(timeline.split("\r\n")[1]).matches("0;\\d{2}/\\d{2}/\\d{4} \\d{2}:\\d{2}:\\d{2};.*");
 
         String summary = new String(perform(get("/api/executions/" + id + "/report/export").param("table", "summary"), null, AS_VIEWER)

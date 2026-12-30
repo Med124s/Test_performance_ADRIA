@@ -30,6 +30,7 @@ public record ExecutionComparisonResponse(
             com.loadpilot.backend.enums.LoadMode loadMode, Double breakpointOfferedRps) {
     }
 
-    public record StepRow(String name, String method, List<Long> p95Ms) {
+    /** P95 et P99 de l'etape pour chaque execution comparee (dans l'ordre des colonnes), null si l'etape n'y figure pas. */
+    public record StepRow(String name, String method, List<Long> p95Ms, List<Long> p99Ms) {
     }
 }

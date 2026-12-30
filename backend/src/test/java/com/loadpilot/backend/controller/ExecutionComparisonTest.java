@@ -150,6 +150,7 @@ class ExecutionComparisonTest {
                 JsonNode row = c.get("steps").get(k);
                 assertThat(row.get("name").asText()).isEqualTo(reportSteps.get(k).get("stepName").asText());
                 assertThat(row.get("p95Ms").get(i).asLong()).isEqualTo(reportSteps.get(k).get("p95").asLong());
+                assertThat(row.get("p99Ms").get(i).asLong()).isEqualTo(reportSteps.get(k).get("p99").asLong());
             }
         }
 

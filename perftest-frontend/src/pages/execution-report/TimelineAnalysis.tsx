@@ -102,7 +102,8 @@ export default function TimelineAnalysis({ executionId, stress }: { executionId:
   const [tl, setTl] = useState<BackendExecutionTimeline | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [showAvg, setShowAvg] = useState(false)
-  const [stepMetric, setStepMetric] = useState<'p95' | 'rps'>('p95')
+  const [showP99, setShowP99] = useState(false)
+  const [stepMetric, setStepMetric] = useState<'p95' | 'p99' | 'rps'>('p95')
   const [selectedSteps, setSelectedSteps] = useState<Set<number> | null>(null)
   const [errorStep, setErrorStep] = useState<string>('')
   const [detailOpen, setDetailOpen] = useState(false)
@@ -134,6 +135,11 @@ export default function TimelineAnalysis({ executionId, stress }: { executionId:
   const xScale = { ticks: { color: text, maxTicksLimit: 12, maxRotation: 0 }, grid: { display: false }, title: { display: true, text: bucket > 1 ? `Temps (intervalles de ${bucket} s)` : 'Temps', color: text } }
   const legend = { position: 'bottom' as const, labels: { color: text, boxWidth: 12, font: { size: 11 } } }
 
+  // P99 : donné par intervalle à partir de 100 requêtes seulement ; absent d'un rapport figé plus ancien.
+  const hasP99 = (tl.p99Ms ?? []).some((v) => v != null)
+  const stepHasP99 = tl.steps.some((s) => (s.p99Ms ?? []).some((v) => v != null))
+  const p99Unavailable = 'P99 indisponible : il n’est calculé qu’à partir de 100 requêtes par intervalle.'
+
   // ---- 1. graphique global
   const globalData = {
     labels,
@@ -143,6 +149,7 @@ export default function TimelineAnalysis({ executionId, stress }: { executionId:
       { label: 'Débit (req/s)', data: tl.throughput, yAxisID: 'yRps', borderColor: '#4F46E5', backgroundColor: '#4F46E5', pointRadius: 0, borderWidth: 2, tension: 0.2 },
       { label: 'P95 (ms)', data: tl.p95Ms, yAxisID: 'yMs', borderColor: '#EF4444', backgroundColor: '#EF4444', pointRadius: 0, borderWidth: 2, tension: 0.2 },
       ...(showAvg ? [{ label: 'Moyenne (ms)', data: tl.avgMs, yAxisID: 'yMs', borderColor: '#F59E0B', backgroundColor: '#F59E0B', pointRadius: 0, borderWidth: 1.5, borderDash: [5, 4], tension: 0.2 }] : []),
+      ...(showP99 && hasP99 ? [{ label: 'P99 (ms)', data: tl.p99Ms ?? [], yAxisID: 'yMs', borderColor: '#9333EA', backgroundColor: '#9333EA', pointRadius: 0, borderWidth: 1.5, borderDash: [2, 3], tension: 0.2 }] : []),
     ],
   }
   const globalOptions = {
@@ -194,7 +201,7 @@ export default function TimelineAnalysis({ executionId, stress }: { executionId:
   const stepData = {
     labels,
     datasets: tl.steps.map((s, i) => ({ s, i })).filter(({ i }) => steps.has(i)).map(({ s, i }) => ({
-      label: s.name, data: stepMetric === 'p95' ? s.p95Ms : s.throughput, borderColor: STEP_COLORS[i % STEP_COLORS.length],
+      label: s.name, data: stepMetric === 'p95' ? s.p95Ms : stepMetric === 'p99' ? s.p99Ms ?? [] : s.throughput, borderColor: STEP_COLORS[i % STEP_COLORS.length],
       backgroundColor: STEP_COLORS[i % STEP_COLORS.length], pointRadius: 0, borderWidth: 2, tension: 0.2,
     })),
   }
@@ -202,7 +209,7 @@ export default function TimelineAnalysis({ executionId, stress }: { executionId:
     responsive: true, maintainAspectRatio: false, spanGaps: false, animation: false as const,
     interaction: { mode: 'index' as const, intersect: false },
     plugins: { legend, pauseShading: pausePluginOptions, tooltip: { callbacks: { title: (items: { dataIndex: number }[]) => `À ${labels[items[0]?.dataIndex ?? 0]}` } } },
-    scales: { x: xScale, y: { beginAtZero: true, ticks: { color: text }, grid: { color: grid }, title: { display: true, text: stepMetric === 'p95' ? 'P95 (ms)' : 'req/s', color: text } } },
+    scales: { x: xScale, y: { beginAtZero: true, ticks: { color: text }, grid: { color: grid }, title: { display: true, text: stepMetric === 'p95' ? 'P95 (ms)' : stepMetric === 'p99' ? 'P99 (ms)' : 'req/s', color: text } } },
   }
   const toggleStep = (i: number) => {
     const next = new Set(steps)
@@ -249,7 +256,12 @@ export default function TimelineAnalysis({ executionId, stress }: { executionId:
       <div className="pt-card mb-3">
         <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
           <h5 className="ta-title mb-0"><i className="bi bi-graph-up text-primary me-2"></i>Utilisateurs, débit et temps de réponse</h5>
-          <label className="ta-check"><input type="checkbox" className="form-check-input m-0" checked={showAvg} onChange={(e) => setShowAvg(e.target.checked)} /> Afficher la moyenne</label>
+          <div className="d-flex gap-3 flex-wrap">
+            <label className="ta-check"><input type="checkbox" className="form-check-input m-0" checked={showAvg} onChange={(e) => setShowAvg(e.target.checked)} /> Afficher la moyenne</label>
+            <label className="ta-check" title={hasP99 ? 'P99 de chaque intervalle d’au moins 100 requêtes' : p99Unavailable}>
+              <input type="checkbox" className="form-check-input m-0" checked={showP99 && hasP99} disabled={!hasP99} onChange={(e) => setShowP99(e.target.checked)} /> Afficher le P99
+            </label>
+          </div>
         </div>
         <div className="ta-chart"><Line data={globalData} options={globalOptions} plugins={[pauseShading as Plugin<'line'>, stressMarkers]} /></div>
         {marks && stress && (
@@ -302,6 +314,9 @@ export default function TimelineAnalysis({ executionId, stress }: { executionId:
               <h6 className="ta-title mb-0" style={{ fontSize: '13.5px' }}>Par étape dans le temps</h6>
               <div className="d-flex gap-2 flex-wrap" role="radiogroup" aria-label="Mesure par étape">
                 <label className="ta-check"><input type="radio" name="ta-metric" className="form-check-input m-0" checked={stepMetric === 'p95'} onChange={() => setStepMetric('p95')} /> P95 (ms)</label>
+                <label className="ta-check" title={stepHasP99 ? 'P99 de chaque intervalle d’au moins 100 requêtes de l’étape' : p99Unavailable}>
+                  <input type="radio" name="ta-metric" className="form-check-input m-0" checked={stepMetric === 'p99'} disabled={!stepHasP99} onChange={() => setStepMetric('p99')} /> P99 (ms)
+                </label>
                 <label className="ta-check"><input type="radio" name="ta-metric" className="form-check-input m-0" checked={stepMetric === 'rps'} onChange={() => setStepMetric('rps')} /> Débit (req/s)</label>
               </div>
             </div>

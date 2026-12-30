@@ -14,6 +14,8 @@ public record ExecutionTimelineResponse(
         List<Double> throughput,
         List<Long> avgMs,
         List<Long> p95Ms,
+        /** P99 par intervalle, null sous 100 requetes (un P99 sur moins de valeurs n'est que le maximum) ; null pour un rapport fige avant son ajout. */
+        List<Long> p99Ms,
         List<Integer> errors,
         /** Part de l'intervalle passee en pause (0..1). */
         List<Double> pausedRatio,
@@ -60,8 +62,9 @@ public record ExecutionTimelineResponse(
             int startRequests, int endRequests, int totalRequests, Long deltaMs, Double deltaPercent) {
     }
 
+    /** p99Ms : comme le P99 global, null sous 100 requetes de l'etape dans l'intervalle. */
     public record StepSeries(String key, String name, String method, List<Integer> requests, List<Double> throughput,
-            List<Long> p95Ms, Long overallP95Ms) {
+            List<Long> p95Ms, List<Long> p99Ms, Long overallP95Ms) {
     }
 
     /** Erreurs d'un intervalle, pour une etape et un type d'erreur (indices dans steps / errorTypes). */

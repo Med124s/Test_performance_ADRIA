@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { BackendComparisonColumn, BackendExecutionComparison } from '../types/backendContracts'
@@ -72,6 +72,22 @@ describe('page « Comparer des exécutions »', () => {
     expect(steps.getByText('560 ms').closest('td')!.className).toContain('cp-worst')
     expect(steps.getAllByText('—')).toHaveLength(1)
     expect(screen.queryByTestId('scenario-warning')).toBeNull()
+  })
+
+  it('tableau par étape : bascule du P95 au P99 ; P99 absent (ancienne réponse) affiché vide', async () => {
+    const base = comparison()
+    api.compare.mockResolvedValue({ ...base, steps: [
+      { ...base.steps[0], p99Ms: [400, 410, 450, 900] },
+      { ...base.steps[1], p99Ms: null },
+    ] })
+    renderPage()
+    const steps = within(await screen.findByTestId('steps-table'))
+    expect(screen.getByText('P95 par étape')).toBeTruthy()
+    fireEvent.click(screen.getByRole('radio', { name: 'P99' }))
+    expect(screen.getByText('P99 par étape')).toBeTruthy()
+    expect(steps.getByText('900 ms').closest('td')!.className).toContain('cp-worst')
+    expect(steps.getByText('400 ms').closest('td')!.className).toContain('cp-best')
+    expect(steps.getAllByText('—')).toHaveLength(4)
   })
 
   it('avertissement si les scénarios diffèrent ; erreur serveur et sélection insuffisante expliquées', async () => {

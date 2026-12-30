@@ -115,7 +115,7 @@ final class ReportPdfSamples {
                 new ExecutionTimelineResponse.Insight("DEGRADATION", "Le P95 de « Virement national » a doublé entre le début et la fin du test."),
                 new ExecutionTimelineResponse.Insight("ERRORS", "Les erreurs apparaissent après 1 min de test, surtout sur « Virement national » (HTTP 500)."),
                 new ExecutionTimelineResponse.Insight("LOAD", "Le débit plafonne à 8 req/s à partir de 20 utilisateurs actifs."));
-        return new ExecutionTimelineResponse("RESULTS", true, 5, 312_000L, t, vus, requests, throughput, avg, p95, errors, paused, List.of(),
+        return new ExecutionTimelineResponse("RESULTS", true, 5, 312_000L, t, vus, requests, throughput, avg, p95, null, errors, paused, List.of(),
                 List.of("HTTP 500", "HTTP 409", "Délai dépassé"), List.of(), List.of(new ExecutionTimelineResponse.PauseRange(150, 162)),
                 insights, evolution, resources, START.toEpochMilli(), new ExecutionTimelineResponse.ExtremeMarker(3, 18, 15),
                 new ExecutionTimelineResponse.ExtremeMarker(48, 2150, 241), null);

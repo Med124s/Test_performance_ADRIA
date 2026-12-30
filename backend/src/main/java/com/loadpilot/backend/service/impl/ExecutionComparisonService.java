@@ -70,6 +70,7 @@ public class ExecutionComparisonService {
 
         List<Column> columns = new ArrayList<>();
         Map<String, Long[]> stepP95 = new LinkedHashMap<>();
+        Map<String, Long[]> stepP99 = new LinkedHashMap<>();
         Map<String, String[]> stepInfo = new LinkedHashMap<>();
         for (int i = 0; i < executions.size(); i++) {
             Execution e = executions.get(i);
@@ -89,10 +90,12 @@ public class ExecutionComparisonService {
                 String key = method + " " + step.stepName();
                 stepInfo.putIfAbsent(key, new String[] {step.stepName(), method});
                 stepP95.computeIfAbsent(key, k -> new Long[executions.size()])[i] = step.p95();
+                stepP99.computeIfAbsent(key, k -> new Long[executions.size()])[i] = step.p99();
             }
         }
         List<StepRow> steps = new ArrayList<>();
-        stepP95.forEach((key, values) -> steps.add(new StepRow(stepInfo.get(key)[0], stepInfo.get(key)[1], java.util.Arrays.asList(values))));
+        stepP95.forEach((key, values) -> steps.add(new StepRow(stepInfo.get(key)[0], stepInfo.get(key)[1], java.util.Arrays.asList(values),
+                java.util.Arrays.asList(stepP99.get(key)))));
 
         long scenarios = columns.stream().map(Column::scenarioId).distinct().count();
         boolean anyStress = columns.stream().anyMatch(c -> c.loadMode() == com.loadpilot.backend.enums.LoadMode.STRESS);

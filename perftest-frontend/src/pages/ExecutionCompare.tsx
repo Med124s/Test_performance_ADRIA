@@ -43,6 +43,7 @@ export default function ExecutionCompare() {
   const ids = useMemo(() => (params.get('ids') ?? '').split(',').map((s) => s.trim()).filter(Boolean), [params])
   const [data, setData] = useState<BackendExecutionComparison | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [stepMetric, setStepMetric] = useState<'p95' | 'p99'>('p95')
 
   useEffect(() => {
     let alive = true
@@ -180,18 +181,26 @@ export default function ExecutionCompare() {
             </div>
             <div className="col-12 col-xl-6">
               <div className="pt-card h-100" style={{ padding: 0 }}>
-                <h2 className="cp-title" style={{ padding: '1rem 1rem 0' }}><i className="bi bi-list-ol"></i>P95 par étape</h2>
+                <div className="d-flex align-items-center justify-content-between flex-wrap gap-2" style={{ padding: '1rem 1rem 0' }}>
+                  <h2 className="cp-title" style={{ margin: 0 }}><i className="bi bi-list-ol"></i>{stepMetric === 'p95' ? 'P95' : 'P99'} par étape</h2>
+                  <div className="d-flex gap-2" role="radiogroup" aria-label="Mesure par étape">
+                    <label className="d-flex align-items-center gap-1 small"><input type="radio" name="cp-step-metric" className="form-check-input m-0" checked={stepMetric === 'p95'} onChange={() => setStepMetric('p95')} /> P95</label>
+                    <label className="d-flex align-items-center gap-1 small"><input type="radio" name="cp-step-metric" className="form-check-input m-0" checked={stepMetric === 'p99'} onChange={() => setStepMetric('p99')} /> P99</label>
+                  </div>
+                </div>
                 {data.steps.length === 0 ? <p className="cp-muted" style={{ padding: '0 1rem 1rem' }}>Aucune étape mesurée.</p> : (
                   <div className="pt-table-wrapper">
                     <table className="pt-table cp-table" data-testid="steps-table">
                       <thead><tr><th>Étape</th>{cols.map((c) => <th key={c.executionId} className="text-end">{formatNumber(c.virtualUsers, 0)} VU<div className="cp-muted">{formatDateTime(c.startedAt)}</div></th>)}</tr></thead>
                       <tbody>
                         {data.steps.map((s) => {
-                          const { best, worst } = bestWorst(s.p95Ms, 'lower')
+                          // P99 absent (ancienne réponse) : une case vide par exécution.
+                          const values = stepMetric === 'p95' ? s.p95Ms : s.p99Ms ?? s.p95Ms.map(() => null)
+                          const { best, worst } = bestWorst(values, 'lower')
                           return (
                             <tr key={`${s.method} ${s.name}`}>
                               <th scope="row">{s.method && <span className="cp-method">{s.method}</span>}{s.name}</th>
-                              {s.p95Ms.map((v, i) => (
+                              {values.map((v, i) => (
                                 <td key={i} className={`text-end ${i === best ? 'cp-best' : i === worst ? 'cp-worst' : ''}`}>{v == null ? '—' : formatMs(v)}</td>
                               ))}
                             </tr>

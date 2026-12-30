@@ -31,6 +31,9 @@ public final class TimelineAnalyzer {
     static final double DEGRADATION_RATIO = 1.3;
     static final long DEGRADATION_MIN_MS = 20;
 
+    /** P99 d'un intervalle donne a partir de ce nombre de requetes seulement (en dessous, il n'est que le maximum). */
+    static final int MIN_P99_REQUESTS = 100;
+
     /** Une requete terminee : fin (epoch ms), temps de reponse, resultat, etape, utilisateur virtuel. */
     public record Sample(long endMs, long responseMs, boolean success, Integer httpStatus, String error, String stepKey,
             String stepName, String method, Integer virtualUser) {
@@ -49,7 +52,7 @@ public final class TimelineAnalyzer {
         List<Interval> pauseList = pauses == null ? List.of() : pauses;
         if (samples == null || samples.isEmpty()) {
             return new ExecutionTimelineResponse("NONE", false, 1, 0, List.of(), List.of(), List.of(), List.of(), List.of(),
-                    List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, null, 0L, null, null,
+                    List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, null, 0L, null, null,
                     "Aucune requête enregistrée pour cette exécution : analyse dans le temps impossible.");
         }
 
@@ -114,6 +117,7 @@ public final class TimelineAnalyzer {
         List<Double> throughput = new ArrayList<>();
         List<Long> avg = new ArrayList<>();
         List<Long> p95 = new ArrayList<>();
+        List<Long> p99 = new ArrayList<>();
         List<Integer> errorList = new ArrayList<>();
         List<Double> pausedRatio = new ArrayList<>();
         double[] activeSeconds = new double[n];
@@ -132,6 +136,7 @@ public final class TimelineAnalyzer {
             throughput.add(fullyPaused ? null : round1(rt.size() / activeSeconds[b]));
             avg.add(fullyPaused || rt.isEmpty() ? null : Math.round(rt.stream().mapToLong(Long::longValue).average().orElse(0)));
             p95.add(fullyPaused ? null : PercentileCalculator.percentile(rt, 95));
+            p99.add(p99Of(rt, fullyPaused));
             errorList.add(errors[b]);
             pausedRatio.add(round2(Math.min(1, paused / bucketSeconds)));
         }
@@ -142,6 +147,7 @@ public final class TimelineAnalyzer {
             List<Integer> req = new ArrayList<>();
             List<Double> rps = new ArrayList<>();
             List<Long> sp95 = new ArrayList<>();
+            List<Long> sp99 = new ArrayList<>();
             List<Long> all = new ArrayList<>();
             for (int b = 0; b < n; b++) {
                 List<Long> rt = stepTimes.get(i).get(b);
@@ -150,9 +156,10 @@ public final class TimelineAnalyzer {
                 req.add(rt.size());
                 rps.add(fullyPaused ? null : round1(rt.size() / activeSeconds[b]));
                 sp95.add(fullyPaused ? null : PercentileCalculator.percentile(rt, 95));
+                sp99.add(p99Of(rt, fullyPaused));
             }
             String[] info = stepInfo.get(i);
-            steps.add(new StepSeries(info[0], info[1], info[2], req, rps, sp95, PercentileCalculator.percentile(all, 95)));
+            steps.add(new StepSeries(info[0], info[1], info[2], req, rps, sp95, sp99, PercentileCalculator.percentile(all, 95)));
         }
 
         // ---- Erreurs (points non nuls uniquement) ----
@@ -171,10 +178,15 @@ public final class TimelineAnalyzer {
 
         StepEvolution evolution = StepEvolutionAnalyzer.analyze(sorted, t0, tEnd, vus, pauseList);
         List<Insight> insights = insights(sorted, t0, bucketSeconds, active, throughput, p95, evolution, vusAvailable);
-        return new ExecutionTimelineResponse(source, vusAvailable, bucketSeconds, span, t, active, requests, throughput, avg, p95,
+        return new ExecutionTimelineResponse(source, vusAvailable, bucketSeconds, span, t, active, requests, throughput, avg, p95, p99,
                 errorList, pausedRatio, steps, new ArrayList<>(typeIndex.keySet()), errorPoints, pauseRanges, insights, evolution,
                 resourceSeries(resources, t0, bucketMs, n), t0, extreme(sorted, t0, bucketMs, n, false), extreme(sorted, t0, bucketMs, n, true),
                 null);
+    }
+
+    /** P99 des temps d'un intervalle, null en pause ou sous MIN_P99_REQUESTS requetes. */
+    private static Long p99Of(List<Long> responseTimes, boolean fullyPaused) {
+        return fullyPaused || responseTimes.size() < MIN_P99_REQUESTS ? null : PercentileCalculator.percentile(responseTimes, 99);
     }
 
     /** Requete la plus rapide (ou la plus lente), dans le meme ordre que les cartes Minimum / Maximum. */

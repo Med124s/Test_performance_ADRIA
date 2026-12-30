@@ -142,14 +142,14 @@ public final class ReportTables {
                 int second = tl.t().get(i);
                 rows.add(Arrays.asList(second, Instant.ofEpochMilli(tl.startEpochMs() + second * 1000L),
                         tl.virtualUsersAvailable() ? at(tl.activeVirtualUsers(), i) : null,
-                        at(tl.requests(), i), at(tl.throughput(), i), at(tl.avgMs(), i), at(tl.p95Ms(), i), at(tl.errors(), i),
+                        at(tl.requests(), i), at(tl.throughput(), i), at(tl.avgMs(), i), at(tl.p95Ms(), i), at(tl.p99Ms(), i), at(tl.errors(), i),
                         res == null ? null : at(res.cpuPercent(), i), res == null ? null : at(res.memoryMb(), i)));
             }
         }
         return new ExportTable("Analyse dans le temps", "Analyse-dans-le-temps", List.of(
                 Column.integer("Temps depuis le début (s)"), Column.dateTime("Heure"), Column.integer("VU actifs"),
                 Column.integer("Requêtes"), Column.decimal("Débit (req/s)", 1), Column.integer("Temps moyen (ms)"),
-                Column.integer("P95 (ms)"), Column.integer("Erreurs"), Column.decimal("CPU (% d’un cœur)", 1),
+                Column.integer("P95 (ms)"), Column.integer("P99 (ms)"), Column.integer("Erreurs"), Column.decimal("CPU (% d’un cœur)", 1),
                 Column.decimal("RAM (Mo)", 1)), rows);
     }
 

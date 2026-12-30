@@ -156,6 +156,23 @@ describe('Analyse dans le temps', () => {
     expect(screen.getAllByTestId('line')).toHaveLength(2)
   })
 
+  it('P99 : case désactivée sans valeur (moins de 100 requêtes par intervalle ou rapport ancien) ; courbe ajoutée sinon', async () => {
+    api.getTimeline.mockResolvedValue(timeline())
+    const { unmount } = render(<TimelineAnalysis executionId="ex-1" />)
+    const none = await screen.findByRole('checkbox', { name: /Afficher le P99/ }) as HTMLInputElement
+    expect(none.disabled).toBe(true)
+    expect(none.closest('label')!.getAttribute('title')).toMatch(/100 requêtes par intervalle/)
+    unmount()
+
+    api.getTimeline.mockResolvedValue(timeline({ p99Ms: [null, null, 410, 520] }))
+    render(<TimelineAnalysis executionId="ex-2" />)
+    const box = await screen.findByRole('checkbox', { name: /Afficher le P99/ }) as HTMLInputElement
+    expect(box.disabled).toBe(false)
+    expect(screen.getAllByTestId('line')[0].textContent).not.toContain('P99 (ms)')
+    fireEvent.click(box)
+    expect(screen.getAllByTestId('line')[0].textContent).toContain('P99 (ms)')
+  })
+
   it('graphique global sans repère ni légende des requêtes extrêmes (détail dans les cartes Minimum et Maximum)', async () => {
     api.getTimeline.mockResolvedValue(timeline({ slowest: { bucket: 2, responseTimeMs: 1234, atSeconds: 2.4 }, fastest: { bucket: 0, responseTimeMs: 3, atSeconds: 0.2 } }))
     render(<TimelineAnalysis executionId="ex-1" />)

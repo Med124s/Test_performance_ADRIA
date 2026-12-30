@@ -1083,9 +1083,11 @@ export interface BackendExecutionTimeline {
   throughput: (number | null)[]
   avgMs: (number | null)[]
   p95Ms: (number | null)[]
+  /** P99 par intervalle, null sous 100 requêtes ; absent pour un rapport figé avant son ajout. */
+  p99Ms?: (number | null)[] | null
   errors: number[]
   pausedRatio: number[]
-  steps: { key: string; name: string; method: string | null; requests: number[]; throughput: (number | null)[]; p95Ms: (number | null)[]; overallP95Ms: number | null }[]
+  steps: { key: string; name: string; method: string | null; requests: number[]; throughput: (number | null)[]; p95Ms: (number | null)[]; p99Ms?: (number | null)[] | null; overallP95Ms: number | null }[]
   errorTypes: string[]
   errorPoints: { bucket: number; step: number; type: number; count: number }[]
   pauses: { fromSeconds: number; toSeconds: number }[]
@@ -1357,8 +1359,8 @@ export interface BackendExecutionComparison {
   sameScenario: boolean
   warning: string | null
   executions: BackendComparisonColumn[]
-  /** P95 de chaque étape (même nom et méthode) dans chaque exécution, null si absente. */
-  steps: { name: string; method: string | null; p95Ms: (number | null)[] }[]
+  /** P95 et P99 de chaque étape (même nom et méthode) dans chaque exécution, null si absente. */
+  steps: { name: string; method: string | null; p95Ms: (number | null)[]; p99Ms?: (number | null)[] | null }[]
   /** Tests de stress du même scénario : point de rupture consolidé (même calcul qu'une série d'essais) ; null sinon. */
   stressSummary?: BackendStressSeriesSummary | null
 }

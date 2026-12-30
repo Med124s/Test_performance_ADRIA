@@ -43,6 +43,21 @@ class TimelineAnalyzerTest {
     }
 
     @Test
+    void p99PerBucket_onlyFrom100Requests_globalAndPerStep() {
+        List<Sample> samples = new ArrayList<>();
+        // Seconde 0 : 100 requetes de 1 a 100 ms (P99 au rang 99 = 99 ms) ; seconde 1 : 99 requetes, P99 non donne.
+        for (int i = 1; i <= 100; i++) samples.add(ok(5L * i, i, "A", 0));
+        for (int i = 1; i <= 99; i++) samples.add(ok(1000L + 5L * i, i, "A", 0));
+        ExecutionTimelineResponse r = TimelineAnalyzer.analyze(samples, List.of(new Interval(T0, T0 + 2_000)), List.of());
+        assertThat(r.bucketSeconds()).isEqualTo(1);
+        // Troisieme intervalle (1 a 2 s) : utilisateur virtuel encore actif, aucune requete.
+        assertThat(r.requests()).containsExactly(100, 99, 0);
+        assertThat(r.p99Ms()).containsExactly(99L, null, null);
+        assertThat(r.p95Ms()).as("le P95 reste donne sous 100 requetes").containsExactly(95L, 95L, null);
+        assertThat(r.steps().get(0).p99Ms()).containsExactly(99L, null, null);
+    }
+
+    @Test
     void pausedSecondsAreExcluded_noFalseZero() {
         List<Sample> samples = new ArrayList<>();
         // Requetes a 0-3 s et 8-10 s ; pause de 3 s a 8 s.
