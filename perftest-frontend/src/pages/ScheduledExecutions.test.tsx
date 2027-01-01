@@ -82,7 +82,7 @@ describe('Planification — liste', () => {
     const rows = await screen.findAllByTestId('schedule-row')
     const first = within(rows[0])
     expect(first.getByText('Tous les jours à 02:00')).toBeTruthy()
-    expect(first.getByText('dans 5 heures').getAttribute('title')).toMatch(/2026 à \d\d:\d\d \(Africa\/Casablanca\)$/)
+    expect(first.getByText('dans 5 heures').getAttribute('title')).toMatch(/\d{4} à \d\d:\d\d \(Africa\/Casablanca\)$/)
     expect(first.getByText('P95 424 ms')).toBeTruthy()
     expect(first.getByText('↑ +35 %').className).toContain('worse')
     expect(first.getByRole('link', { name: 'Réussie' }).getAttribute('href')).toBe('/executions/report/ex-9')
