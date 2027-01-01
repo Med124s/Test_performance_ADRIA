@@ -79,6 +79,7 @@ public class ExecutionController {
     private final com.loadpilot.backend.service.execution.capacity.StressWindowStore stressWindowStore;
     private final com.loadpilot.backend.service.execution.capacity.observation.ErrorObservationService errorObservationService;
     private final com.loadpilot.backend.service.execution.capacity.observation.InjectionFidelityService injectionFidelityService;
+    private final com.loadpilot.backend.service.execution.capacity.observation.SustainableCapacityService sustainableCapacityService;
 
     @GetMapping
     @Operation(summary = "Lister les executions", description = "Filtrable par scenarioId, les plus recentes en premier.")
@@ -282,6 +283,17 @@ public class ExecutionController {
     @ApiResponse(responseCode = "404", description = "Execution introuvable")
     public com.loadpilot.backend.dto.response.InjectionFidelityResponse injectionFidelity(@PathVariable UUID id) {
         return injectionFidelityService.observe(id);
+    }
+
+    @GetMapping("/{id}/sustainable-capacity")
+    @Operation(summary = "Observation experimentale de la capacite maximale soutenable (mode stress V2, non decisionnelle)",
+            description = "Calculee a la lecture sur l'historique des fenetres, avec des seuils provisoires : operations lancees "
+                    + "par seconde de la derniere fenetre stable avant le premier point confirme (erreurs techniques, latence "
+                    + "severe, refus), fenetres limitees par LoadPilot ecartees, encadrement. decisional = false : sans aucun "
+                    + "effet sur le statut de l'execution.")
+    @ApiResponse(responseCode = "404", description = "Execution introuvable")
+    public com.loadpilot.backend.dto.response.SustainableCapacityResponse sustainableCapacity(@PathVariable UUID id) {
+        return sustainableCapacityService.observe(id);
     }
 
     @GetMapping("/{id}/results/{resultId}/detail")

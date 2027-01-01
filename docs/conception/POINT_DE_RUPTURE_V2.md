@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Statut** | Plan validé ; phase P0 réalisée, P1 réalisée, revue terminée ; P2 réalisée et validée (21/12/2026) ; conception P3 largement validée (24/12/2026) mais **non close** : critère d'erreurs formalisé le 28/12/2026 avec une garantie conditionnelle dont le domaine reste à mesurer sur des cibles réelles ; décisions D-ERR restantes et C_eff ouvertes ; réalisation non commencée, sauf la sous-phase **P3-ERR** (29/12/2026, hors de l'ordre prévu) : critère d'erreurs techniques en observation, avec des valeurs provisoires fixées avant les mesures M0 à M13 ; P4 réalisée en partie avec la sous-phase **P4-QI** (30/12/2026) : fidélité d'injection en observation |
+| **Statut** | Plan validé ; phase P0 réalisée, P1 réalisée, revue terminée ; P2 réalisée et validée (21/12/2026) ; conception P3 largement validée (24/12/2026) mais **non close** : critère d'erreurs formalisé le 28/12/2026 avec une garantie conditionnelle dont le domaine reste à mesurer sur des cibles réelles ; décisions D-ERR restantes et C_eff ouvertes ; réalisation non commencée, sauf la sous-phase **P3-ERR** (29/12/2026, hors de l'ordre prévu) : critère d'erreurs techniques en observation, avec des valeurs provisoires fixées avant les mesures M0 à M13 ; P4 réalisée en partie avec la sous-phase **P4-QI** (30/12/2026) : fidélité d'injection en observation ; synthèse provisoire **CAP-OBS** (30/12/2026) : capacité maximale soutenable en observation, à partir des fenêtres déjà jugées |
 | **Objet** | Découvrir automatiquement la capacité réelle d'une application cible, sans connaître ses limites : capacité maximale soutenable, dégradation, saturation, défaillance |
 | **Point de départ** | Audit du mode actuel (V1) : mécanique solide mais un seul point (dégradation franche), arrêt immédiat, erreurs 500 ignorées, pas d'affinage |
 | **Références chiffrées** | [REFERENCES_POINT_DE_RUPTURE_V2.md](REFERENCES_POINT_DE_RUPTURE_V2.md) (vérité terrain des cibles témoins, essais V1) |
@@ -416,7 +416,7 @@ Chaque phase : suite de tests verte (backend `mvn -o test` poste éveillé, fron
 | **P0** | Préparation | Décisions intégrées (ce document) ; modèles témoins `errors`, `ratelimit`, `queue`, erreurs sur les lectures + tests ; sonde de vérité terrain ; mesures de référence ; essais V1 R1-R8 | — | S | **réalisée** (17/12/2026) : R1 refait (+10), R6 redéfini (`ERROR_RATE_READS`, D16) et refait, D15 intégrée (§3.4) |
 | **P1** | Mesures | `FailureKind`, `AuxiliaryKind`, compteurs (lancées, auxiliaires et leurs échecs par type, VUs créés, classes, en cours ; D15), P99, histogramme 5 %, retard de réveil, CPU machine, GC — **aucun changement de comportement** | P0 | M | |
 | **P2** | Historique des fenêtres | `WindowMetrics`, `WindowSampler`, `StressWindowRecorder`, photographie passive des verdicts V1, migration 052, endpoint ; exécutions stress seulement, **V1 comprise** ; `ReportSnapshot` et types frontend reportés (voir « P2 en détail ») | P1 | M | réalisée, validée le 21/12/2026 |
-| **P3** | **Observation seule** (précision E) | N1, N2 et journal de la montée (migration 053) ; `BaselineProfile`, `ThroughputTrend`, `ProportionTest`, détecteurs, `CapacityAnalyzer` calculé après le test, endpoint d'observation ; validation statistique hors charge ; calibrage ; courbe de capacité (P3e-A) ; la V1 décide seule (voir « P3 en détail ») | P2 | L | conception non close : critère d'erreurs formalisé (28/12/2026), domaine de garantie à mesurer ; D-ERR restantes et C_eff ouverts ; sous-phase P3-ERR réalisée hors ordre (29/12/2026, voir « P3-ERR ») |
+| **P3** | **Observation seule** (précision E) | N1, N2 et journal de la montée (migration 053) ; `BaselineProfile`, `ThroughputTrend`, `ProportionTest`, détecteurs, `CapacityAnalyzer` calculé après le test, endpoint d'observation ; validation statistique hors charge ; calibrage ; courbe de capacité (P3e-A) ; la V1 décide seule (voir « P3 en détail ») | P2 | L | conception non close : critère d'erreurs formalisé (28/12/2026), domaine de garantie à mesurer ; D-ERR restantes et C_eff ouverts ; sous-phase P3-ERR réalisée hors ordre (29/12/2026, voir « P3-ERR ») ; capacité soutenable provisoire en observation (30/12/2026, voir « CAP-OBS ») |
 | **P4** | Santé de LoadPilot | `LoadPilotHealth`, fenêtres « limitées par LoadPilot » | P1 (parallèle à P3) | S | en partie : fidélité d'injection Qi en observation (sous-phase P4-QI, 30/12/2026, voir « P4-QI ») ; `LoadPilotHealth` non commencé |
 | **P5** | Moteur V2 | `StressTuning`, `stress_algorithm` (055), points `stress_point` (054), `DiscoveryPlan`, phases `StressRamp`, résultat et statut V2, `breakpoint_*` depuis la défaillance, correctif durée maximale ; activé par `LOADPILOT_STRESS_ALGORITHM=v2` | P3 (sortie validée), P4 | L | |
 | **P6** | Suivi en direct | état, séries en cours, graphe envoyé / traité / réussi, frise V2 | P2, P5 | M | |
@@ -1478,6 +1478,44 @@ Avec une référence propre de 60 opérations (30 s à 2 req/s), le terme 1/N de
 - **Pourquoi c'est utile.** Sans Qᵢ, rien dans le résultat ne distingue « la cible ne suit plus » de « LoadPilot n'a pas envoyé ». C'est la donnée qui manquait pour suspendre les critères de débit sur ces fenêtres (P5), et pour signaler que le niveau de charge rapporté n'a pas été réellement appliqué.
 
 **Tests** : `InjectionFidelityTest` (seuil et tolérance, fenêtre 8, rattrapage, fenêtres non jugées, indices de cause, seuil du retard de réveil en entiers, synthèse sur des fenêtres de la forme de Démo 4), `InjectionFidelityServiceTest` (lecture des mesures P2, `NOT_SENT`, états, notes, ordre des fenêtres), `InjectionFidelityEndpointTest` (historique réellement enregistré en H2 : consigne de 10 req/s pour 6 opérations lancées, fenêtres 10 et 11 limitées ; statut de l'exécution inchangé).
+
+#### CAP-OBS — capacité maximale soutenable en observation (30/12/2026, synthèse provisoire avant P3a)
+
+**Ce que c'est.** La définition de 4.4 et P3.7, appliquée aux seuls critères disponibles aujourd'hui : la **charge présentée (opérations métier lancées par seconde) de la dernière fenêtre stable avant le plus précoce des débuts d'anomalie confirmés**, avec l'encadrement [dernier stable ; début]. Aucun détecteur statistique nouveau : c'est une synthèse des fenêtres déjà jugées.
+
+**Ce qui est fait.** Même cadre que P3-ERR et P4-QI : calcul **à la lecture** sur l'historique P2, fonction pure, sans stockage ni migration ; aucun fichier V1 ni P2 modifié ; classes `SustainableCapacitySettings`, `CapacityWindow`, `SustainableCapacity`, `SustainableCapacityService` du paquet `capacity.observation`, couvertes par `ObservationSeparationTest`. API : `GET /api/executions/{id}/sustainable-capacity`, `decisional: false`, libellé « Observation expérimentale V2 — capacité maximale soutenable (opérations lancées par seconde avant le premier point confirmé), sans effet sur le statut de l'exécution ». Aucun affichage.
+
+**Critères pris en compte (variante B, version `CAP-1`, provisoire)**
+
+| Critère | Source | Règle par fenêtre |
+|---|---|---|
+| Erreurs, dégradation | P3-ERR, sur le même historique | statut V / F / DM / ABSENT de P3-ERR |
+| Erreurs, défaillance | P3-ERR | idem |
+| **Latence sévère** | seuils de la V1, **recopiés** et recalculés sur P2 | P95 > 3 × P95 de référence **et** > référence + 200 ms ; DM si fenêtre partielle, moins de 20 réponses ou sans référence |
+| **Refus** | seuil de la V1, recopié | 20 × (429 + 502 à 504 + délais + connexions refusées) ≥ opérations, en entiers ; DM sous 20 opérations |
+
+- **P95 de référence** : le plus haut P95 des fenêtres 2 à 7 (mesure P1 à 5 %), comme P4-QI. Ce n'est pas la baseline de la V1 : **aucun verdict V1 n'est lu** (P3.1).
+- **Séries** : règle G = 2 de P3-ERR (même automate), pour chacun des quatre critères ; début de l'anomalie = le plus précoce des débuts confirmés, avec les critères qui y commencent.
+- **Fenêtre stable** : présente, complète, les quatre critères **F** (ni V ni DM) et injection **normale** (P4-QI). Une fenêtre « limitée par LoadPilot » est écartée : la charge prévue n'y a pas été appliquée.
+- **Unité** : opérations lancées par seconde, avec à côté le débit offert moyen et les **tentatives** vers la cible (opérations lancées + requêtes auxiliaires). Si la fenêtre du début est limitée par LoadPilot, l'encadrement est donné **en tentatives** (`boundUnit = ATTEMPTS`) : la charge métier lancée y est inférieure à la consigne, et les requêtes auxiliaires chargent aussi la cible.
+- **Résultats possibles** : `SUSTAINABLE_CAPACITY` (point confirmé) ; `LOWER_BOUND` (aucun point : « au moins X », X = dernière fenêtre stable) ; `NOT_CONCLUDED` (aucun point, mais une série en cours à l'arrêt : dernier niveau stable, jamais « au moins », P3.7) ; `UNDETERMINED` (aucune fenêtre stable avant le début, ou aucune du tout). États : ceux de P3-ERR quand la référence manque ou est inexploitable (sans résultat), `INCOMPLETE_HISTORY` (calculé quand même), `TRUNCATED_BY_V1_STOP` (aucun point et série en cours), `COMPLETE`.
+
+**Écarts assumés avec la conception complète (P3.6, P3.7)** : pas de saturation (pente du débit), pas de dégradation fine de la latence, référence non enrichie, pas d'efficacité η ni de débit traité et réussi à côté de la valeur ; les deux règles ajoutées sont celles de la V1, pas les détecteurs de P3. À reprendre avec P3b ; toute valeur modifiée impose une nouvelle version.
+
+**Pourquoi la variante B.** La variante A (erreurs P3-ERR et P4-QI seulement) a été essayée d'abord sur les mêmes historiques : elle donne « au moins 84,8 op/s » pour Démo 3 et « au moins 68,4 op/s » pour Démo 4, au-delà de la vérité terrain, car ces deux cibles cassent par des refus (429) et par la latence, pas par des erreurs techniques.
+
+**Mesures sur les trois exécutions disponibles** (30/12/2026, mesures de version 1, cibles simulées ; identiques hors serveur et dans le test de la forme de chaque cas)
+
+| Exécution | Capacité soutenable | Encadrement | Début, critère | Vérité terrain |
+|---|---|---|---|---|
+| Démo 3 (429 au-delà de 80 req/s, R5) | **79,4 op/s** (fenêtre 23, offert 80) | [79,4 ; 84,8] op/s | fenêtre 24, refus | 80 |
+| Démo 4 (capacité de 50 req/s, Session + CSRF, R8) | **48,6 op/s** (fenêtre 17, offert 50) | **[49,0 ; 60,2] tentatives/s** | fenêtre 19, latence sévère (limitée par LoadPilot) | environ 50 |
+| Démo 5 (500 au-delà de 60 req/s, R4) | **57,8 op/s** (fenêtre 13, offert 58) | [57,8 ; 67,6] op/s | fenêtre 14, erreurs (dégradation et défaillance) | 55 à 60 |
+
+- Démo 4 : les fenêtres 18 et 19 sont écartées par P4-QI ; la dernière fenêtre stable est la 17. Dans la fenêtre 19, (223 + 78) / 5 = 60,2 tentatives par seconde contre 44,6 opérations lancées.
+- Les trois encadrements contiennent la vérité terrain. Trois exécutions sur des cibles simulées ne valident pas les seuils : ce sont des essais de forme, pas un calibrage.
+
+**Tests** : `SustainableCapacityTest` (règles de latence sévère et de refus aux bornes, formes de Démo 3, 4 et 5, début le plus précoce même confirmé plus tard, borne basse, « non conclu », fenêtre absente, résultat indéterminé), `SustainableCapacityServiceTest` (lecture des comptes P2, statuts P3-ERR et P4-QI réels, états et notes), `SustainableCapacityEndpointTest` (historique réellement enregistré en H2 : réponses à 1 s dès 50 s, capacité 5 op/s en fenêtre 9, encadrement [5 ; 10] ; statut de l'exécution inchangé).
 
 #### P3.12 Calibrage de conception D-ERR et C_eff (24/12/2026)
 
