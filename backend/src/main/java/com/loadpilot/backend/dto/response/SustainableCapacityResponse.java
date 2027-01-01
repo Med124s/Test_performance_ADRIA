@@ -5,7 +5,8 @@ import java.util.UUID;
 
 /**
  * Observation experimentale de la capacite maximale soutenable du mode stress V2 (CAP-OBS), calculee a la lecture sur
- * l'historique des fenetres (P2) a partir des fenetres deja jugees (P3-ERR, P4-QI, latence severe et refus recalcules).
+ * l'historique des fenetres (P2) a partir des fenetres deja jugees (P3-ERR, P4-QI, SAT-OBS, latence severe et refus
+ * recalcules).
  * decisional vaut toujours false. state : COMPLETE, TRUNCATED_BY_V1_STOP (aucun point confirme et test arrete pendant une
  * serie en cours), INCOMPLETE_HISTORY, BASELINE_UNUSABLE ou NOT_AVAILABLE.
  */
@@ -32,7 +33,7 @@ public record SustainableCapacityResponse(
 ) {
 
     public record Settings(String version, boolean provisional, long latencyFactor, long latencyMarginMs, int minLatencySamples,
-            int refusalDivisor, int minOperations, String errorCriterionVersion, String injectionFidelityVersion) {
+            int refusalDivisor, int minOperations, String errorCriterionVersion, String injectionFidelityVersion, String saturationVersion) {
     }
 
     /**
@@ -47,13 +48,18 @@ public record SustainableCapacityResponse(
             boolean onsetLimitedByLoadPilot, Double lowerBound, Double upperBound, String boundUnit) {
     }
 
-    /** Serie d'un critere : ERRORS_DEGRADATION, ERRORS_FAILURE, SEVERE_LATENCY ou REFUSALS. */
-    public record Criterion(String criterion, boolean confirmed, Integer onsetWindow, Integer confirmedWindow, int unfinishedTrueWindows) {
+    /**
+     * Serie d'un critere : ERRORS_DEGRADATION, ERRORS_FAILURE, SEVERE_LATENCY, REFUSALS ou SATURATION (debut = genou ;
+     * onsetFromFirstTrueWindow si le genou n'est pas calculable et que le debut est la premiere fenetre vraie).
+     */
+    public record Criterion(String criterion, boolean confirmed, Integer onsetWindow, Integer confirmedWindow, int unfinishedTrueWindows,
+            boolean onsetFromFirstTrueWindow) {
     }
 
-    /** Une fenetre jugeable (index >= 8) : statuts V, F, DM ou ABSENT par critere, statut P4-QI, stable. */
+    /** Une fenetre jugeable (index >= 8) : statuts V, F, DM ou ABSENT par critere (saturation : aussi NA), statut P4-QI, stable. */
     public record Window(int index, Long startSecond, boolean present, Double offeredRpsMean, Long launchedOperations,
             Double launchedPerSecond, Double attemptsPerSecond, Long operations, Long refusals, Long latencyP95Ms, Long latencySamples,
-            String errorsDegradation, String errorsFailure, String severeLatency, String refusalsStatus, String injection, boolean stable) {
+            String errorsDegradation, String errorsFailure, String severeLatency, String refusalsStatus, String saturation, String injection,
+            boolean stable) {
     }
 }

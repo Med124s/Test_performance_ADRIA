@@ -1487,7 +1487,7 @@ Avec une référence propre de 60 opérations (30 s à 2 req/s), le terme 1/N de
 
 **Ce qui est fait.** Même cadre que P3-ERR et P4-QI : calcul **à la lecture** sur l'historique P2, fonction pure, sans stockage ni migration ; aucun fichier V1 ni P2 modifié ; classes `SustainableCapacitySettings`, `CapacityWindow`, `SustainableCapacity`, `SustainableCapacityService` du paquet `capacity.observation`, couvertes par `ObservationSeparationTest`. API : `GET /api/executions/{id}/sustainable-capacity`, `decisional: false`, libellé « Observation expérimentale V2 — capacité maximale soutenable (opérations lancées par seconde avant le premier point confirmé), sans effet sur le statut de l'exécution ». Aucun affichage.
 
-**Critères pris en compte (variante B, version `CAP-1`, provisoire)**
+**Critères pris en compte (variante B ; version `CAP-1`, puis `CAP-2` avec la saturation le 01/01/2027 ; provisoire)**
 
 | Critère | Source | Règle par fenêtre |
 |---|---|---|
@@ -1495,18 +1495,22 @@ Avec une référence propre de 60 opérations (30 s à 2 req/s), le terme 1/N de
 | Erreurs, défaillance | P3-ERR | idem |
 | **Latence sévère** | seuils de la V1, **recopiés** et recalculés sur P2 | P95 > 3 × P95 de référence **et** > référence + 200 ms ; DM si fenêtre partielle, moins de 20 réponses ou sans référence |
 | **Refus** | seuil de la V1, recopié | 20 × (429 + 502 à 504 + délais + connexions refusées) ≥ opérations, en entiers ; DM sous 20 opérations |
+| **Saturation** (depuis `CAP-2`) | SAT-OBS, sur le même historique | statut V / F / NA / DM / ABSENT de SAT-OBS ; série déjà calculée par SAT-OBS |
 
 - **P95 de référence** : le plus haut P95 des fenêtres 2 à 7 (mesure P1 à 5 %), comme P4-QI. Ce n'est pas la baseline de la V1 : **aucun verdict V1 n'est lu** (P3.1).
-- **Séries** : règle G = 2 de P3-ERR (même automate), pour chacun des quatre critères ; début de l'anomalie = le plus précoce des débuts confirmés, avec les critères qui y commencent.
-- **Fenêtre stable** : présente, complète, les quatre critères **F** (ni V ni DM) et injection **normale** (P4-QI). Une fenêtre « limitée par LoadPilot » est écartée : la charge prévue n'y a pas été appliquée.
+- **Séries** : règle G = 2 de P3-ERR (même automate), pour chacun des critères ; début de l'anomalie = le plus précoce des débuts confirmés, avec les critères qui y commencent.
+- **Début d'une saturation** (`CAP-2`) : son **genou** (P3.7), pas sa première fenêtre vraie. Si le genou n'est pas calculable (moins de 5 fenêtres utilisables), repli validé le 01/01/2027 sur la première fenêtre vraie de la série, signalé (`onsetFromFirstTrueWindow`, note). Une saturation en cours de confirmation compte comme une série inachevée (« non conclu » s'il n'y a aucun autre point).
+- **Fenêtre stable** : présente, complète, les critères d'erreurs, de latence sévère et de refus **F** (ni V ni DM), la saturation **F ou NA** (« NA seul non bloquant », P3.6 : avant la fenêtre 13, bloc limité par LoadPilot, charge qui varie trop peu), et injection **normale** (P4-QI). Une fenêtre « limitée par LoadPilot » est écartée : la charge prévue n'y a pas été appliquée. Le genou ne sert jamais à juger la stabilité.
+- **Effet voulu de la saturation DM** (P3.13, point 14) : une fenêtre absente, partielle ou maigre rend la saturation DM sur les 5 fenêtres suivantes, qui ne sont pas stables ; la capacité peut alors être plus basse ou l'encadrement plus large.
+- **P4-QI calculé une seule fois** par le service et transmis à la saturation et à la capacité : elles jugent les fenêtres limitées par LoadPilot de la même façon.
 - **Unité** : opérations lancées par seconde, avec à côté le débit offert moyen et les **tentatives** vers la cible (opérations lancées + requêtes auxiliaires). Si la fenêtre du début est limitée par LoadPilot, l'encadrement est donné **en tentatives** (`boundUnit = ATTEMPTS`) : la charge métier lancée y est inférieure à la consigne, et les requêtes auxiliaires chargent aussi la cible.
 - **Résultats possibles** : `SUSTAINABLE_CAPACITY` (point confirmé) ; `LOWER_BOUND` (aucun point : « au moins X », X = dernière fenêtre stable) ; `NOT_CONCLUDED` (aucun point, mais une série en cours à l'arrêt : dernier niveau stable, jamais « au moins », P3.7) ; `UNDETERMINED` (aucune fenêtre stable avant le début, ou aucune du tout). États : ceux de P3-ERR quand la référence manque ou est inexploitable (sans résultat), `INCOMPLETE_HISTORY` (calculé quand même), `TRUNCATED_BY_V1_STOP` (aucun point et série en cours), `COMPLETE`.
 
-**Écarts assumés avec la conception complète (P3.6, P3.7)** : pas de saturation (pente du débit), pas de dégradation fine de la latence, référence non enrichie, pas d'efficacité η ni de débit traité et réussi à côté de la valeur ; les deux règles ajoutées sont celles de la V1, pas les détecteurs de P3. À reprendre avec P3b ; toute valeur modifiée impose une nouvelle version.
+**Écarts assumés avec la conception complète (P3.6, P3.7)** : pas d'effondrement du débit, pas de dégradation fine de la latence, référence non enrichie, pas d'efficacité η ni de débit traité et réussi à côté de la valeur ; les deux règles ajoutées sont celles de la V1, pas les détecteurs de P3. À reprendre avec P3b ; toute valeur modifiée impose une nouvelle version.
 
 **Pourquoi la variante B.** La variante A (erreurs P3-ERR et P4-QI seulement) a été essayée d'abord sur les mêmes historiques : elle donne « au moins 84,8 op/s » pour Démo 3 et « au moins 68,4 op/s » pour Démo 4, au-delà de la vérité terrain, car ces deux cibles cassent par des refus (429) et par la latence, pas par des erreurs techniques.
 
-**Mesures sur les trois exécutions disponibles** (30/12/2026, mesures de version 1, cibles simulées ; identiques hors serveur et dans le test de la forme de chaque cas)
+**Mesures sur les trois exécutions disponibles** (30/12/2026, mesures de version 1, cibles simulées ; identiques hors serveur et dans le test de la forme de chaque cas ; **inchangées en `CAP-2`**, vérifié le 01/01/2027)
 
 | Exécution | Capacité soutenable | Encadrement | Début, critère | Vérité terrain |
 |---|---|---|---|---|
@@ -1516,14 +1520,15 @@ Avec une référence propre de 60 opérations (30 s à 2 req/s), le terme 1/N de
 
 - Démo 4 : les fenêtres 18 et 19 sont écartées par P4-QI ; la dernière fenêtre stable est la 17. Dans la fenêtre 19, (223 + 78) / 5 = 60,2 tentatives par seconde contre 44,6 opérations lancées.
 - Les trois encadrements contiennent la vérité terrain. Trois exécutions sur des cibles simulées ne valident pas les seuils : ce sont des essais de forme, pas un calibrage.
+- **`CAP-2`** : mêmes valeurs, mêmes encadrements, aucune fenêtre stable perdue. Seule différence : dans Démo 5, la saturation (genou en fenêtre 14) rejoint les erreurs parmi les critères du début. Dans Démo 3, la saturation est en cours (1 sur 3) mais les refus sont confirmés ; dans Démo 4, elle n'est pas observée.
 
-**Tests** : `SustainableCapacityTest` (règles de latence sévère et de refus aux bornes, formes de Démo 3, 4 et 5, début le plus précoce même confirmé plus tard, borne basse, « non conclu », fenêtre absente, résultat indéterminé), `SustainableCapacityServiceTest` (lecture des comptes P2, statuts P3-ERR et P4-QI réels, états et notes), `SustainableCapacityEndpointTest` (historique réellement enregistré en H2 : réponses à 1 s dès 50 s, capacité 5 op/s en fenêtre 9, encadrement [5 ; 10] ; statut de l'exécution inchangé).
+**Tests** : `SustainableCapacityTest` (règles de latence sévère et de refus aux bornes, formes de Démo 3, 4 et 5, début le plus précoce même confirmé plus tard, borne basse, « non conclu », fenêtre absente, résultat indéterminé ; saturation depuis `CAP-2` : genou comme début avant la première fenêtre vraie et sans effet sur la stabilité, NA non bloquant et DM bloquant, saturation en cours donnant « non conclu », repli sans genou), `SustainableCapacityServiceTest` (lecture des comptes P2, statuts P3-ERR, P4-QI et SAT-OBS réels, genou de la saturation parmi les critères du début, états et notes), `SustainableCapacityEndpointTest` (historique réellement enregistré en H2 : réponses à 1 s dès 50 s, capacité 5 op/s en fenêtre 9, encadrement [5 ; 10] ; statut de l'exécution inchangé).
 
 #### SAT-OBS — critère de saturation en observation (31/12/2026, partie de P3 réalisée avant P3a)
 
 **Ce que c'est.** Le critère de saturation de 4.2 et P3.6 : le **débit traité** (réponses sans erreur technique) cesse de suivre la **charge présentée alignée** (F1). Cas visé : une cible qui plafonne (file d'attente, refus, erreurs rapides) pendant que LoadPilot continue d'envoyer davantage.
 
-**Ce qui est fait.** Même cadre que P3-ERR, P4-QI et CAP-OBS : calcul **à la lecture** sur l'historique P2, fonction pure, sans stockage ni migration ; aucun fichier V1 ni P2 modifié ; classes `SaturationSettings`, `SaturationWindow`, `SaturationCriterion`, `SaturationObservationService` du paquet `capacity.observation`, couvertes par `ObservationSeparationTest`. API : `GET /api/executions/{id}/saturation-observation`, `decisional: false`, libellé « Observation expérimentale V2 — saturation (le débit traité cesse de suivre la charge présentée), sans effet sur le statut de l'exécution ». Aucun affichage. La capacité soutenable (CAP-OBS) n'en tient pas encore compte : ce sera la version `CAP-2`, dans un commit séparé.
+**Ce qui est fait.** Même cadre que P3-ERR, P4-QI et CAP-OBS : calcul **à la lecture** sur l'historique P2, fonction pure, sans stockage ni migration ; aucun fichier V1 ni P2 modifié ; classes `SaturationSettings`, `SaturationWindow`, `SaturationCriterion`, `SaturationObservationService` du paquet `capacity.observation`, couvertes par `ObservationSeparationTest`. API : `GET /api/executions/{id}/saturation-observation`, `decisional: false`, libellé « Observation expérimentale V2 — saturation (le débit traité cesse de suivre la charge présentée), sans effet sur le statut de l'exécution ». Aucun affichage. La capacité soutenable en tient compte depuis la version `CAP-2` (01/01/2027, voir « CAP-OBS »).
 
 **Règles (version `SAT-1`, provisoire)**
 

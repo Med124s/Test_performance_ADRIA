@@ -20,14 +20,19 @@ class SustainableCapacityServiceTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final UUID ID = UUID.randomUUID();
 
-    /** Fenetre complete : launched operations, toutes avec une reponse ; failures par FailureKind ("RATE_LIMITED_count"...). */
+    /**
+     * Fenetre complete : launched operations, toutes avec une reponse, reparties sur les 5 secondes du detail par seconde ;
+     * failures par FailureKind ("RATE_LIMITED_count"...).
+     */
     private static StressWindowResponse window(int index, double offered, long launched, long auxiliary, long p95, Map<String, Long> failures) {
         long failed = failures.values().stream().mapToLong(Long::longValue).sum();
+        List<Map<String, Object>> perSecond = new ArrayList<>();
+        for (int i = 0; i < 5; i++) perSecond.add(Map.of("second", index * 5L + i, "launched_count", launched / 5 + (i < launched % 5 ? 1 : 0)));
         return new StressWindowResponse(index, index * 5L, index * 5L + 5, 5000, false, Instant.EPOCH, Instant.EPOCH, index * 5L + 6, 1,
                 new StressWindowResponse.Load(offered, 5, 12, false, 0, 1L, 0L),
                 new StressWindowResponse.Operations(launched, 0, 0, launched - failed, failed, launched, null, null, launched, 0, 0),
                 null, new StressWindowResponse.Latency(launched, 200L, p95, p95 + 50, p95, 210L), new StressWindowResponse.Auxiliary(auxiliary, auxiliary),
-                null, null, JSON.valueToTree(failures), null, null, null);
+                null, null, JSON.valueToTree(failures), null, JSON.valueToTree(perSecond), null);
     }
 
     private static StressWindowResponse window(int index, double offered, long launched, long auxiliary, long p95) {
@@ -58,7 +63,8 @@ class SustainableCapacityServiceTest {
         assertThat(r.decisional()).isFalse();
         assertThat(r.label()).contains("sans effet sur le statut");
         assertThat(r.state()).isEqualTo("COMPLETE");
-        assertThat(r.settings().version()).isEqualTo("CAP-1");
+        assertThat(r.settings().version()).isEqualTo("CAP-2");
+        assertThat(r.settings().saturationVersion()).isEqualTo(SaturationSettings.VERSION);
         assertThat(r.settings().provisional()).isTrue();
         assertThat(r.settings().errorCriterionVersion()).isEqualTo(ErrorCriterionSettings.VERSION);
         assertThat(r.settings().injectionFidelityVersion()).isEqualTo(InjectionFidelitySettings.VERSION);
@@ -91,9 +97,32 @@ class SustainableCapacityServiceTest {
         assertThat(w19.injection()).isEqualTo("LIMITED_BY_LOADPILOT");
         assertThat(w19.errorsDegradation()).isEqualTo("F");
         assertThat(w19.stable()).isFalse();
-        assertThat(r.notes()).contains(SustainableCapacityService.NOTE_MEANING, SustainableCapacityService.NOTE_ATTEMPTS,
+        assertThat(w19.saturation()).as("bloc limite par LoadPilot").isEqualTo("NA");
+        assertThat(r.criteria()).extracting(SustainableCapacityResponse.Criterion::criterion).contains("SATURATION");
+        assertThat(r.notes()).contains(SustainableCapacityService.NOTE_MEANING, SustainableCapacityService.NOTE_SATURATION,
+                SustainableCapacityService.NOTE_ATTEMPTS,
                 SustainableCapacityService.NOTE_MISSING, SustainableCapacityService.NOTE_MEASURES_V1)
-                .doesNotContain(SustainableCapacityService.NOTE_LOWER_BOUND);
+                .doesNotContain(SustainableCapacityService.NOTE_LOWER_BOUND, SustainableCapacityService.NOTE_SATURATION_FALLBACK);
+    }
+
+    @Test
+    void fastErrorsAbove60_saturationKneeJoinsTheOnset_valueUnchanged() {
+        List<StressWindowResponse> windows = reference();
+        for (int k = 8; k <= 20; k++) {
+            long rate = 10L * (k - 7);
+            long errors = Math.max(0, 5 * rate - 300);
+            windows.add(window(k, rate, 5 * rate, 0, 300, Map.of("HTTP_5XX_count", errors)));
+        }
+        SustainableCapacityResponse r = observe(windows);
+        assertThat(r.criteria()).filteredOn(c -> c.criterion().equals("SATURATION")).singleElement().satisfies(c -> {
+            assertThat(c.confirmed()).isTrue();
+            assertThat(c.onsetWindow()).as("genou").isEqualTo(14);
+            assertThat(c.confirmedWindow()).isEqualTo(18);
+        });
+        assertThat(r.result().onsetWindow()).isEqualTo(14);
+        assertThat(r.result().onsetCriteria()).contains("SATURATION");
+        assertThat(r.result().window()).isEqualTo(13);
+        assertThat(r.result().capacityOpsPerSecond()).isCloseTo(60.0, within(1e-9));
     }
 
     @Test

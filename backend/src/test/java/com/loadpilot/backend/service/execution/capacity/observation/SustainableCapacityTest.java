@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** Capacite maximale soutenable observee (CAP-OBS) : regles de la latence severe et des refus, synthese des fenetres. */
+/** Capacite maximale soutenable observee (CAP-OBS, CAP-2) : latence severe et refus, saturation, synthese des fenetres. */
 class SustainableCapacityTest {
 
     private static final long REF_P95 = 316;
@@ -22,7 +22,9 @@ class SustainableCapacityTest {
         final Map<Integer, CapacityWindow> windows = new HashMap<>();
         final Map<Integer, Status> degradation = new HashMap<>();
         final Map<Integer, Status> failure = new HashMap<>();
+        final Map<Integer, SaturationCriterion.Status> saturation = new HashMap<>();
         final Map<Integer, InjectionFidelity.Status> injection = new HashMap<>();
+        SustainableCapacity.SaturationSeries saturationSeries = SustainableCapacity.SaturationSeries.NONE;
         final int last;
 
         Run(int last) {
@@ -30,11 +32,12 @@ class SustainableCapacityTest {
             for (int k = 8; k <= last; k++) put(k, (k - 7) * 25L, 0, 0, 300L);
         }
 
-        /** Fenetre saine par defaut : erreurs F, injection normale. */
+        /** Fenetre saine par defaut : erreurs et saturation F, injection normale. */
         Run put(int k, long launched, long auxiliary, long refusals, Long p95) {
             windows.put(k, new CapacityWindow(k, k * 5L, 5000, false, launched, auxiliary, launched / 5.0, launched, refusals, p95, launched));
             degradation.put(k, Status.F);
             failure.put(k, Status.F);
+            saturation.put(k, SaturationCriterion.Status.F);
             injection.put(k, InjectionFidelity.Status.NORMAL);
             return this;
         }
@@ -48,7 +51,7 @@ class SustainableCapacityTest {
         }
 
         SustainableCapacity.Result analyze() {
-            return SustainableCapacity.analyze(windows, degradation, failure, injection, REF_P95, 8, last);
+            return SustainableCapacity.analyze(windows, degradation, failure, saturation, saturationSeries, injection, REF_P95, 8, last);
         }
     }
 
@@ -143,6 +146,85 @@ class SustainableCapacityTest {
         assertThat(r.capacity()).isCloseTo(57.8, within(1e-9));
         assertThat(r.upperBound()).isCloseTo(67.6, within(1e-9));
         assertThat(r.onsetCriteria()).containsExactly(Criterion.ERRORS_DEGRADATION, Criterion.ERRORS_FAILURE);
+
+        for (int k = 16; k <= 18; k++) run.saturation.put(k, SaturationCriterion.Status.V);
+        run.saturationSeries = new SustainableCapacity.SaturationSeries(true, 14, false, 18, 0);
+        SustainableCapacity.Result withSaturation = run.analyze();
+        assertThat(withSaturation.window()).as("genou de la saturation au meme debut : valeur inchangee").isEqualTo(13);
+        assertThat(withSaturation.capacity()).isCloseTo(57.8, within(1e-9));
+        assertThat(withSaturation.onsetCriteria()).containsExactly(Criterion.ERRORS_DEGRADATION, Criterion.ERRORS_FAILURE, Criterion.SATURATION);
+    }
+
+    @Test
+    void saturationKnee_isTheOnset_beforeItsFirstTrueWindow_andTheKneeIsNotUsedForStability() {
+        Run run = new Run(20);
+        for (int k = 16; k <= 18; k++) run.saturation.put(k, SaturationCriterion.Status.V);
+        run.saturationSeries = new SustainableCapacity.SaturationSeries(true, 15, false, 18, 0);
+        for (int k = 18; k <= 20; k++) run.refusalsAt(k);
+
+        SustainableCapacity.Result r = run.analyze();
+        assertThat(r.onsetWindow()).isEqualTo(15);
+        assertThat(r.onsetCriteria()).containsExactly(Criterion.SATURATION);
+        assertThat(r.window()).isEqualTo(14);
+        assertThat(r.stableWindows()).as("15 reste stable : le genou ne juge pas la stabilite").contains(15).doesNotContain(16, 17);
+        assertThat(r.upperBound()).isCloseTo(40.0, within(1e-9));
+        SustainableCapacity.CriterionSeries saturation = r.criteria().get(4);
+        assertThat(saturation.criterion()).isEqualTo(Criterion.SATURATION);
+        assertThat(saturation.confirmedWindow()).isEqualTo(18);
+        assertThat(saturation.onsetFromFirstTrueWindow()).isFalse();
+        assertThat(r.windows().get(8).saturation()).isEqualTo(SaturationCriterion.Status.V);
+    }
+
+    @Test
+    void saturationNotApplicable_doesNotBlockStability_butDataMissingDoes() {
+        Run run = new Run(12);
+        for (int k = 8; k <= 12; k++) run.saturation.put(k, SaturationCriterion.Status.NA);
+        assertThat(run.analyze().window()).as("NA seul non bloquant").isEqualTo(12);
+        assertThat(run.analyze().kind()).isEqualTo(Kind.LOWER_BOUND);
+
+        run.saturation.put(12, SaturationCriterion.Status.DM);
+        assertThat(run.analyze().window()).isEqualTo(11);
+        assertThat(run.analyze().stableWindows()).doesNotContain(12);
+    }
+
+    @Test
+    void saturationInConfirmation_withoutOtherPoint_isNotConcluded() {
+        Run run = new Run(12);
+        run.saturation.put(11, SaturationCriterion.Status.V);
+        run.saturation.put(12, SaturationCriterion.Status.V);
+        run.saturationSeries = new SustainableCapacity.SaturationSeries(false, null, false, null, 2);
+
+        SustainableCapacity.Result r = run.analyze();
+        assertThat(r.kind()).isEqualTo(Kind.NOT_CONCLUDED);
+        assertThat(r.truncated()).isTrue();
+        assertThat(r.window()).isEqualTo(10);
+        assertThat(r.criteria().get(4).unfinishedTrueWindows()).isEqualTo(2);
+    }
+
+    @Test
+    void saturationSeries_onsetIsTheKnee_orTheFirstTrueWindowWithoutKnee() {
+        TechnicalErrorCriterion.Series confirmed = new TechnicalErrorCriterion.Series(true, 16, 18, 0);
+        SaturationCriterion.Knee knee = new SaturationCriterion.Knee(13, 14, 1.0, 0.0, 60.0, 18, 11);
+        SustainableCapacity.SaturationSeries withKnee = SustainableCapacity.SaturationSeries.of(
+                new SaturationCriterion.Result(SaturationCriterion.Kind.CONFIRMED, confirmed, knee, List.of(), 3));
+        assertThat(withKnee).isEqualTo(new SustainableCapacity.SaturationSeries(true, 14, false, 18, 0));
+
+        SustainableCapacity.SaturationSeries fallback = SustainableCapacity.SaturationSeries.of(
+                new SaturationCriterion.Result(SaturationCriterion.Kind.CONFIRMED, confirmed, null, List.of(), 3));
+        assertThat(fallback).as("genou non calculable : premiere fenetre vraie").isEqualTo(
+                new SustainableCapacity.SaturationSeries(true, 16, true, 18, 0));
+
+        SustainableCapacity.SaturationSeries inProgress = SustainableCapacity.SaturationSeries.of(new SaturationCriterion.Result(
+                SaturationCriterion.Kind.IN_CONFIRMATION, new TechnicalErrorCriterion.Series(false, null, null, 1), knee, List.of(), 1));
+        assertThat(inProgress).isEqualTo(new SustainableCapacity.SaturationSeries(false, null, false, null, 1));
+
+        Run run = new Run(20);
+        for (int k = 16; k <= 18; k++) run.saturation.put(k, SaturationCriterion.Status.V);
+        run.saturationSeries = fallback;
+        SustainableCapacity.Result r = run.analyze();
+        assertThat(r.onsetWindow()).isEqualTo(16);
+        assertThat(r.window()).isEqualTo(15);
+        assertThat(r.criteria().get(4).onsetFromFirstTrueWindow()).isTrue();
     }
 
     @Test

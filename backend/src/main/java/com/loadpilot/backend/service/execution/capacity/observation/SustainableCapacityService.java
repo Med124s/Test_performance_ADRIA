@@ -20,8 +20,9 @@ import org.springframework.stereotype.Service;
 
 /**
  * Observation de la capacite maximale soutenable (CAP-OBS), calculee a chaque lecture sur l'historique des fenetres (P2),
- * jamais enregistree. Reprend les statuts de P3-ERR et de P4-QI, calcules sur le meme historique, et y ajoute la latence
- * severe et les refus avec les seuils de la V1 recalcules sur P2. Lecture seule ; les verdicts V1 ne sont jamais lus.
+ * jamais enregistree. Reprend les statuts de P3-ERR, de P4-QI et de la saturation (SAT-OBS), calcules sur le meme
+ * historique (P4-QI une seule fois, pour la saturation et la capacite), et y ajoute la latence severe et les refus avec les
+ * seuils de la V1 recalcules sur P2. Lecture seule ; les verdicts V1 ne sont jamais lus.
  */
 @Service
 @RequiredArgsConstructor
@@ -33,16 +34,21 @@ public class SustainableCapacityService {
     static final String NOTE_PROVISIONAL = "Seuils provisoires (version " + SustainableCapacitySettings.VERSION + "), à reprendre "
             + "avec les détecteurs complets de P3b.";
     static final String NOTE_MEANING = "Valeur = opérations lancées par seconde de la dernière fenêtre stable avant le début de "
-            + "la première anomalie confirmée (erreurs techniques, latence sévère ou refus). Une fenêtre stable a tous ses critères "
-            + "faux, sans donnée manquante, et une injection normale (P4-QI).";
+            + "la première anomalie confirmée (erreurs techniques, latence sévère, refus ou saturation). Une fenêtre stable a tous "
+            + "ses critères faux, sans donnée manquante, et une injection normale (P4-QI).";
+    static final String NOTE_SATURATION = "Saturation : le début de l'anomalie est le genou (première fenêtre après la rupture "
+            + "de pente). Une saturation non applicable (avant la fenêtre 13, bloc limité par LoadPilot, charge qui varie trop peu) "
+            + "ne rend pas la fenêtre instable ; des données manquantes, si.";
+    static final String NOTE_SATURATION_FALLBACK = "Saturation confirmée sans genou calculable (trop peu de fenêtres utilisables) : "
+            + "son début est pris à la première fenêtre vraie de la série.";
     static final String NOTE_LOWER_BOUND = "Aucun point confirmé : la valeur est une borne basse (la cible a tenu au moins ce "
             + "niveau), pas une capacité.";
     static final String NOTE_NOT_CONCLUDED = "Non conclu : une anomalie était en cours de confirmation à l'arrêt du test. La valeur "
             + "est le dernier niveau stable, ni une capacité ni une borne basse.";
     static final String NOTE_ATTEMPTS = "La fenêtre du début est limitée par LoadPilot : l'encadrement est donné en tentatives "
             + "vers la cible (requêtes auxiliaires comprises), la charge métier lancée y étant inférieure à la charge prévue.";
-    static final String NOTE_MISSING = "Non pris en compte dans cette version : pente de saturation du débit, dégradation fine de "
-            + "la latence, référence enrichie (prévus en P3b).";
+    static final String NOTE_MISSING = "Non pris en compte dans cette version : dégradation fine de la latence, référence "
+            + "enrichie, effondrement du débit (prévus en P3b).";
     static final String NOTE_MEASURES_V1 = "Mesures de version 1 : comptes suffisants pour cette observation.";
 
     private final StressWindowStore stressWindowStore;
@@ -78,14 +84,18 @@ public class SustainableCapacityService {
         Map<Integer, InjectionFidelity.Status> fidelity = new HashMap<>();
         for (InjectionFidelityResponse.Window w : injection.windows()) fidelity.put(w.index(), InjectionFidelity.Status.valueOf(w.status()));
         Long referenceP95 = referenceP95(windows);
+        SaturationCriterion.Result saturation = saturation(history, fidelity, lastIndex);
+        Map<Integer, SaturationCriterion.Status> saturationStatus = new HashMap<>();
+        for (SaturationCriterion.WindowResult w : saturation.windows()) saturationStatus.put(w.index(), w.status());
+        SustainableCapacity.SaturationSeries saturationSeries = SustainableCapacity.SaturationSeries.of(saturation);
 
-        SustainableCapacity.Result result = SustainableCapacity.analyze(windows, degradation, failure, fidelity, referenceP95,
-                SustainableCapacitySettings.FIRST_JUDGED_WINDOW, lastIndex);
+        SustainableCapacity.Result result = SustainableCapacity.analyze(windows, degradation, failure, saturationStatus, saturationSeries,
+                fidelity, referenceP95, SustainableCapacitySettings.FIRST_JUDGED_WINDOW, lastIndex);
 
         List<SustainableCapacityResponse.Criterion> criteria = new ArrayList<>();
         for (SustainableCapacity.CriterionSeries s : result.criteria()) {
             criteria.add(new SustainableCapacityResponse.Criterion(s.criterion().name(), s.confirmed(), s.onsetWindow(), s.confirmedWindow(),
-                    s.unfinishedTrueWindows()));
+                    s.unfinishedTrueWindows(), s.onsetFromFirstTrueWindow()));
         }
         List<SustainableCapacityResponse.Window> rows = new ArrayList<>();
         for (SustainableCapacity.WindowResult r : result.windows()) rows.add(row(r, windows.get(r.index())));
@@ -102,7 +112,8 @@ public class SustainableCapacityService {
             state = "COMPLETE";
             reason = null;
         }
-        List<String> notes = new ArrayList<>(List.of(NOTE_PROVISIONAL, NOTE_MEANING));
+        List<String> notes = new ArrayList<>(List.of(NOTE_PROVISIONAL, NOTE_MEANING, NOTE_SATURATION));
+        if (saturationSeries.onsetFromFirstTrueWindow()) notes.add(NOTE_SATURATION_FALLBACK);
         if (result.kind() == SustainableCapacity.Kind.LOWER_BOUND) notes.add(NOTE_LOWER_BOUND);
         if (result.kind() == SustainableCapacity.Kind.NOT_CONCLUDED) notes.add(NOTE_NOT_CONCLUDED);
         if (result.onsetLimitedByLoadPilot() && result.kind() == SustainableCapacity.Kind.SUSTAINABLE_CAPACITY) notes.add(NOTE_ATTEMPTS);
@@ -110,6 +121,18 @@ public class SustainableCapacityService {
         if (measuresVersion1) notes.add(NOTE_MEASURES_V1);
         return new SustainableCapacityResponse(id, false, LABEL, state, reason, history.status(), settings(), result(result, windows), criteria,
                 result.stableWindows(), result.excludedByInjection(), referenceP95, measuresVersion1, rows, notes);
+    }
+
+    /** Saturation (SAT-OBS) sur le meme historique, avec les statuts P4-QI deja calcules. */
+    static SaturationCriterion.Result saturation(StressWindowHistoryResponse history, Map<Integer, InjectionFidelity.Status> fidelity,
+            int lastIndex) {
+        Map<Integer, SaturationWindow> windows = new HashMap<>();
+        Map<Long, Long> launchedBySecond = new HashMap<>();
+        for (StressWindowResponse w : history.windows()) {
+            windows.put(w.windowIndex(), SaturationObservationService.window(w));
+            launchedBySecond.putAll(SaturationObservationService.launchedBySecond(w.perSecond()));
+        }
+        return SaturationCriterion.analyze(windows, launchedBySecond, fidelity, lastIndex);
     }
 
     /** Comptes d'une fenetre P2 : operations hors NOT_SENT et INTERRUPTED ; refus 429, 502 a 504, delais et connexions refusees. */
@@ -154,14 +177,14 @@ public class SustainableCapacityService {
                 w == null ? null : w.offeredRpsMean(), w == null ? null : w.launched(), w == null ? null : w.launchedPerSecond(),
                 w == null ? null : w.attemptsPerSecond(), w == null ? null : w.operations(), w == null ? null : w.refusals(),
                 w == null ? null : w.latencyP95Ms(), w == null ? null : w.latencySamples(), r.errorsDegradation().name(),
-                r.errorsFailure().name(), r.severeLatency().name(), r.refusals().name(), r.injection() == null ? null : r.injection().name(),
-                r.stable());
+                r.errorsFailure().name(), r.severeLatency().name(), r.refusals().name(), r.saturation().name(),
+                r.injection() == null ? null : r.injection().name(), r.stable());
     }
 
     static SustainableCapacityResponse.Settings settings() {
         return new SustainableCapacityResponse.Settings(SustainableCapacitySettings.VERSION, true, SustainableCapacitySettings.LATENCY_FACTOR,
                 SustainableCapacitySettings.LATENCY_MARGIN_MS, SustainableCapacitySettings.MIN_LATENCY_SAMPLES,
                 SustainableCapacitySettings.REFUSAL_DIVISOR, SustainableCapacitySettings.MIN_OPERATIONS, ErrorCriterionSettings.VERSION,
-                InjectionFidelitySettings.VERSION);
+                InjectionFidelitySettings.VERSION, SaturationSettings.VERSION);
     }
 }

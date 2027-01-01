@@ -118,7 +118,7 @@ class SustainableCapacityEndpointTest {
         JsonNode r = capacity(id);
         assertThat(r.get("decisional").asBoolean()).isFalse();
         assertThat(r.get("state").asText()).isEqualTo("COMPLETE");
-        assertThat(r.at("/settings/version").asText()).isEqualTo("CAP-1");
+        assertThat(r.at("/settings/version").asText()).isEqualTo("CAP-2");
 
         JsonNode result = r.get("result");
         assertThat(result.get("kind").asText()).isEqualTo("SUSTAINABLE_CAPACITY");

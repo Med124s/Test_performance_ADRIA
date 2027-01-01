@@ -2,7 +2,7 @@ package com.loadpilot.backend.service.execution.capacity.observation;
 
 /**
  * Reglages de la capacite maximale soutenable observee (sous-phase CAP-OBS du mode stress V2) : synthese des fenetres
- * deja jugees, sans detecteur statistique nouveau.
+ * deja jugees, sans detecteur statistique nouveau. La saturation garde ses propres reglages (SaturationSettings).
  *
  * Les deux regles deterministes ajoutees (latence severe, refus) reprennent les seuils de la V1, RECOPIES ici et non
  * importes : la V1 garde les siens, et cette observation ne lit jamais ses verdicts. PROVISOIRES (30/12/2026), a
@@ -10,7 +10,8 @@ package com.loadpilot.backend.service.execution.capacity.observation;
  */
 public final class SustainableCapacitySettings {
 
-    public static final String VERSION = "CAP-1";
+    /** CAP-2 (01/01/2027) : saturation (SAT-OBS) ajoutee comme cinquieme critere. */
+    public static final String VERSION = "CAP-2";
 
     /** Latence severe : P95 de la fenetre > LATENCY_FACTOR x P95 de reference et > reference + LATENCY_MARGIN_MS (seuils de la V1). */
     public static final long LATENCY_FACTOR = 3;

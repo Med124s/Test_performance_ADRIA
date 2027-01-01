@@ -13,16 +13,22 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Capacite maximale soutenable observee (CAP-OBS) : fonction pure et deterministe, synthese des fenetres deja jugees.
+ * Capacite maximale soutenable observee (CAP-OBS, version CAP-2) : fonction pure et deterministe, synthese des fenetres
+ * deja jugees.
  * Valeur = operations lancees par seconde de la derniere fenetre stable avant le plus precoce des debuts d'anomalie
  * confirmes (POINT_DE_RUPTURE_V2.md, 4.4). Une fenetre est stable si chaque critere y est faux (ni vrai, ni donnees
- * manquantes) et si LoadPilot y a lance la charge prevue (P4-QI). Sans point confirme : derniere fenetre stable, borne
+ * manquantes ; la saturation peut y etre non applicable, P3.6) et si LoadPilot y a lance la charge prevue (P4-QI). Le debut
+ * d'une saturation est son genou (P3.7), jamais utilise pour juger la stabilite. Sans point confirme : derniere fenetre
+ * stable, borne
  * basse ou "non conclu" si une serie est en cours a la fin.
  */
 public final class SustainableCapacity {
 
-    /** Criteres pris en compte : erreurs techniques (P3-ERR), et latence severe et refus (seuils de la V1 recalcules). */
-    public enum Criterion { ERRORS_DEGRADATION, ERRORS_FAILURE, SEVERE_LATENCY, REFUSALS }
+    /**
+     * Criteres pris en compte : erreurs techniques (P3-ERR), latence severe et refus (seuils de la V1 recalcules), saturation
+     * (SAT-OBS, depuis CAP-2).
+     */
+    public enum Criterion { ERRORS_DEGRADATION, ERRORS_FAILURE, SEVERE_LATENCY, REFUSALS, SATURATION }
 
     /**
      * SUSTAINABLE_CAPACITY : point confirme ; LOWER_BOUND : aucun point, borne basse ; NOT_CONCLUDED : aucun point, mais une
@@ -34,10 +40,32 @@ public final class SustainableCapacity {
     public enum BoundUnit { OPERATIONS, ATTEMPTS }
 
     public record WindowResult(int index, Status errorsDegradation, Status errorsFailure, Status severeLatency, Status refusals,
-            InjectionFidelity.Status injection, boolean stable) {
+            SaturationCriterion.Status saturation, InjectionFidelity.Status injection, boolean stable) {
     }
 
-    public record CriterionSeries(Criterion criterion, boolean confirmed, Integer onsetWindow, Integer confirmedWindow, int unfinishedTrueWindows) {
+    /** onsetFromFirstTrueWindow : saturation confirmee sans genou calculable, debut pris a la premiere fenetre vraie. */
+    public record CriterionSeries(Criterion criterion, boolean confirmed, Integer onsetWindow, Integer confirmedWindow, int unfinishedTrueWindows,
+            boolean onsetFromFirstTrueWindow) {
+    }
+
+    /**
+     * Serie de saturation deja calculee (SAT-OBS) : debut = genou, ou premiere fenetre vraie si le genou n'est pas calculable
+     * (onsetFromFirstTrueWindow) ; unfinishedTrueWindows > 0 pour une serie en cours a la fin.
+     */
+    public record SaturationSeries(boolean confirmed, Integer onsetWindow, boolean onsetFromFirstTrueWindow, Integer confirmedWindow,
+            int unfinishedTrueWindows) {
+
+        public static final SaturationSeries NONE = new SaturationSeries(false, null, false, null, 0);
+
+        /** Debut de la serie confirmee : le genou, sinon la premiere fenetre vraie. */
+        public static SaturationSeries of(SaturationCriterion.Result r) {
+            if (r.kind() != SaturationCriterion.Kind.CONFIRMED) {
+                return new SaturationSeries(false, null, false, null, r.series().unfinishedTrueWindows());
+            }
+            boolean fallback = r.knee() == null;
+            return new SaturationSeries(true, fallback ? r.series().onsetWindow() : r.knee().kneeWindow(), fallback,
+                    r.series().confirmedWindow(), 0);
+        }
     }
 
     /**
@@ -53,13 +81,16 @@ public final class SustainableCapacity {
     }
 
     /**
-     * Synthese des fenetres firstIndex a lastIndex. errorsDegradation / errorsFailure : statuts de P3-ERR ; injection :
-     * statuts de P4-QI ; une fenetre absente de "windows" est absente de l'historique.
+     * Synthese des fenetres firstIndex a lastIndex. errorsDegradation / errorsFailure : statuts de P3-ERR ; saturation et
+     * saturationSeries : SAT-OBS ; injection : statuts de P4-QI ; une fenetre absente de "windows" est absente de l'historique.
      */
     public static Result analyze(Map<Integer, CapacityWindow> windows, Map<Integer, Status> errorsDegradation, Map<Integer, Status> errorsFailure,
-            Map<Integer, InjectionFidelity.Status> injection, Long referenceP95Ms, int firstIndex, int lastIndex) {
+            Map<Integer, SaturationCriterion.Status> saturation, SaturationSeries saturationSeries, Map<Integer, InjectionFidelity.Status> injection,
+            Long referenceP95Ms, int firstIndex, int lastIndex) {
         Map<Criterion, TechnicalErrorCriterion.SeriesTracker> trackers = new EnumMap<>(Criterion.class);
-        for (Criterion c : Criterion.values()) trackers.put(c, new TechnicalErrorCriterion.SeriesTracker());
+        for (Criterion c : List.of(Criterion.ERRORS_DEGRADATION, Criterion.ERRORS_FAILURE, Criterion.SEVERE_LATENCY, Criterion.REFUSALS)) {
+            trackers.put(c, new TechnicalErrorCriterion.SeriesTracker());
+        }
         List<WindowResult> rows = new ArrayList<>();
         List<Integer> stable = new ArrayList<>();
         List<Integer> excluded = new ArrayList<>();
@@ -69,24 +100,30 @@ public final class SustainableCapacity {
             Status fail = w == null ? Status.ABSENT : errorsFailure.getOrDefault(k, Status.DM);
             Status latency = severeLatency(w, referenceP95Ms);
             Status refusal = refusals(w);
+            SaturationCriterion.Status sat = w == null ? SaturationCriterion.Status.ABSENT
+                    : saturation.getOrDefault(k, SaturationCriterion.Status.DM);
             InjectionFidelity.Status inj = w == null ? null : injection.get(k);
             boolean isStable = w != null && deg == Status.F && fail == Status.F && latency == Status.F && refusal == Status.F
-                    && inj == InjectionFidelity.Status.NORMAL;
+                    && (sat == SaturationCriterion.Status.F || sat == SaturationCriterion.Status.NA) && inj == InjectionFidelity.Status.NORMAL;
             if (isStable) stable.add(k);
             if (inj == InjectionFidelity.Status.LIMITED_BY_LOADPILOT) excluded.add(k);
             trackers.get(Criterion.ERRORS_DEGRADATION).accept(k, deg);
             trackers.get(Criterion.ERRORS_FAILURE).accept(k, fail);
             trackers.get(Criterion.SEVERE_LATENCY).accept(k, latency);
             trackers.get(Criterion.REFUSALS).accept(k, refusal);
-            rows.add(new WindowResult(k, deg, fail, latency, refusal, inj, isStable));
+            rows.add(new WindowResult(k, deg, fail, latency, refusal, sat, inj, isStable));
         }
 
         List<CriterionSeries> criteria = new ArrayList<>();
         Integer onset = null;
         boolean truncated = false;
-        for (Criterion c : Criterion.values()) {
-            TechnicalErrorCriterion.Series s = trackers.get(c).series();
-            criteria.add(new CriterionSeries(c, s.confirmed(), s.onsetWindow(), s.confirmedWindow(), s.unfinishedTrueWindows()));
+        for (Map.Entry<Criterion, TechnicalErrorCriterion.SeriesTracker> e : trackers.entrySet()) {
+            TechnicalErrorCriterion.Series s = e.getValue().series();
+            criteria.add(new CriterionSeries(e.getKey(), s.confirmed(), s.onsetWindow(), s.confirmedWindow(), s.unfinishedTrueWindows(), false));
+        }
+        criteria.add(new CriterionSeries(Criterion.SATURATION, saturationSeries.confirmed(), saturationSeries.onsetWindow(),
+                saturationSeries.confirmedWindow(), saturationSeries.unfinishedTrueWindows(), saturationSeries.onsetFromFirstTrueWindow()));
+        for (CriterionSeries s : criteria) {
             if (s.confirmed() && (onset == null || s.onsetWindow() < onset)) onset = s.onsetWindow();
             truncated |= !s.confirmed() && s.unfinishedTrueWindows() > 0;
         }
