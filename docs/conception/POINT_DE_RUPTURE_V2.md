@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Statut** | Plan validé ; phase P0 réalisée, P1 réalisée, revue terminée ; P2 réalisée et validée (21/12/2026) ; conception P3 largement validée (24/12/2026) mais **non close** : critère d'erreurs formalisé le 28/12/2026 avec une garantie conditionnelle dont le domaine reste à mesurer sur des cibles réelles ; décisions D-ERR restantes et C_eff ouvertes ; réalisation non commencée, sauf la sous-phase **P3-ERR** (29/12/2026, hors de l'ordre prévu) : critère d'erreurs techniques en observation, avec des valeurs provisoires fixées avant les mesures M0 à M13 ; P4 réalisée en partie avec la sous-phase **P4-QI** (30/12/2026) : fidélité d'injection en observation ; synthèse provisoire **CAP-OBS** (30/12/2026) : capacité maximale soutenable en observation, à partir des fenêtres déjà jugées |
+| **Statut** | Plan validé ; phase P0 réalisée, P1 réalisée, revue terminée ; P2 réalisée et validée (21/12/2026) ; conception P3 largement validée (24/12/2026) mais **non close** : critère d'erreurs formalisé le 28/12/2026 avec une garantie conditionnelle dont le domaine reste à mesurer sur des cibles réelles ; décisions D-ERR restantes et C_eff ouvertes ; réalisation non commencée, sauf la sous-phase **P3-ERR** (29/12/2026, hors de l'ordre prévu) : critère d'erreurs techniques en observation, avec des valeurs provisoires fixées avant les mesures M0 à M13 ; P4 réalisée en partie avec la sous-phase **P4-QI** (30/12/2026) : fidélité d'injection en observation ; synthèse provisoire **CAP-OBS** (30/12/2026) : capacité maximale soutenable en observation, à partir des fenêtres déjà jugées ; critère de saturation **SAT-OBS** en observation (31/12/2026) |
 | **Objet** | Découvrir automatiquement la capacité réelle d'une application cible, sans connaître ses limites : capacité maximale soutenable, dégradation, saturation, défaillance |
 | **Point de départ** | Audit du mode actuel (V1) : mécanique solide mais un seul point (dégradation franche), arrêt immédiat, erreurs 500 ignorées, pas d'affinage |
 | **Références chiffrées** | [REFERENCES_POINT_DE_RUPTURE_V2.md](REFERENCES_POINT_DE_RUPTURE_V2.md) (vérité terrain des cibles témoins, essais V1) |
@@ -215,6 +215,8 @@ Une première règle (régression allongée jusqu'à une erreur standard ≤ 0,1
 
 Vérité terrain P0 : `queue` plafonne à ≈ 101 req/s traitées (105 → 101,6 ; 120 → 100,7) ; `errors` à 60 ; `ratelimit` à 80. `delay` ne plafonne pas avant 100 req/s.
 
+Écarts validés le 31/12/2026 (variation de 10 req/s seulement, indice de file normalisé par la charge, convention du genou) : voir « SAT-OBS » en P3.
+
 **Protection clé** : la saturation se juge sur l'envoyé réel. Si c'est LoadPilot qui n'envoie plus davantage, l'envoyé plafonne aussi, la pente reste ≈ 1 : la limite de LoadPilot ne peut pas passer pour une saturation de la cible.
 
 ### 4.3 Défaillance
@@ -416,7 +418,7 @@ Chaque phase : suite de tests verte (backend `mvn -o test` poste éveillé, fron
 | **P0** | Préparation | Décisions intégrées (ce document) ; modèles témoins `errors`, `ratelimit`, `queue`, erreurs sur les lectures + tests ; sonde de vérité terrain ; mesures de référence ; essais V1 R1-R8 | — | S | **réalisée** (17/12/2026) : R1 refait (+10), R6 redéfini (`ERROR_RATE_READS`, D16) et refait, D15 intégrée (§3.4) |
 | **P1** | Mesures | `FailureKind`, `AuxiliaryKind`, compteurs (lancées, auxiliaires et leurs échecs par type, VUs créés, classes, en cours ; D15), P99, histogramme 5 %, retard de réveil, CPU machine, GC — **aucun changement de comportement** | P0 | M | |
 | **P2** | Historique des fenêtres | `WindowMetrics`, `WindowSampler`, `StressWindowRecorder`, photographie passive des verdicts V1, migration 052, endpoint ; exécutions stress seulement, **V1 comprise** ; `ReportSnapshot` et types frontend reportés (voir « P2 en détail ») | P1 | M | réalisée, validée le 21/12/2026 |
-| **P3** | **Observation seule** (précision E) | N1, N2 et journal de la montée (migration 053) ; `BaselineProfile`, `ThroughputTrend`, `ProportionTest`, détecteurs, `CapacityAnalyzer` calculé après le test, endpoint d'observation ; validation statistique hors charge ; calibrage ; courbe de capacité (P3e-A) ; la V1 décide seule (voir « P3 en détail ») | P2 | L | conception non close : critère d'erreurs formalisé (28/12/2026), domaine de garantie à mesurer ; D-ERR restantes et C_eff ouverts ; sous-phase P3-ERR réalisée hors ordre (29/12/2026, voir « P3-ERR ») ; capacité soutenable provisoire en observation (30/12/2026, voir « CAP-OBS ») |
+| **P3** | **Observation seule** (précision E) | N1, N2 et journal de la montée (migration 053) ; `BaselineProfile`, `ThroughputTrend`, `ProportionTest`, détecteurs, `CapacityAnalyzer` calculé après le test, endpoint d'observation ; validation statistique hors charge ; calibrage ; courbe de capacité (P3e-A) ; la V1 décide seule (voir « P3 en détail ») | P2 | L | conception non close : critère d'erreurs formalisé (28/12/2026), domaine de garantie à mesurer ; D-ERR restantes et C_eff ouverts ; sous-phase P3-ERR réalisée hors ordre (29/12/2026, voir « P3-ERR ») ; capacité soutenable provisoire en observation (30/12/2026, voir « CAP-OBS ») ; critère de saturation en observation (31/12/2026, voir « SAT-OBS ») |
 | **P4** | Santé de LoadPilot | `LoadPilotHealth`, fenêtres « limitées par LoadPilot » | P1 (parallèle à P3) | S | en partie : fidélité d'injection Qi en observation (sous-phase P4-QI, 30/12/2026, voir « P4-QI ») ; `LoadPilotHealth` non commencé |
 | **P5** | Moteur V2 | `StressTuning`, `stress_algorithm` (055), points `stress_point` (054), `DiscoveryPlan`, phases `StressRamp`, résultat et statut V2, `breakpoint_*` depuis la défaillance, correctif durée maximale ; activé par `LOADPILOT_STRESS_ALGORITHM=v2` | P3 (sortie validée), P4 | L | |
 | **P6** | Suivi en direct | état, séries en cours, graphe envoyé / traité / réussi, frise V2 | P2, P5 | M | |
@@ -1516,6 +1518,48 @@ Avec une référence propre de 60 opérations (30 s à 2 req/s), le terme 1/N de
 - Les trois encadrements contiennent la vérité terrain. Trois exécutions sur des cibles simulées ne valident pas les seuils : ce sont des essais de forme, pas un calibrage.
 
 **Tests** : `SustainableCapacityTest` (règles de latence sévère et de refus aux bornes, formes de Démo 3, 4 et 5, début le plus précoce même confirmé plus tard, borne basse, « non conclu », fenêtre absente, résultat indéterminé), `SustainableCapacityServiceTest` (lecture des comptes P2, statuts P3-ERR et P4-QI réels, états et notes), `SustainableCapacityEndpointTest` (historique réellement enregistré en H2 : réponses à 1 s dès 50 s, capacité 5 op/s en fenêtre 9, encadrement [5 ; 10] ; statut de l'exécution inchangé).
+
+#### SAT-OBS — critère de saturation en observation (31/12/2026, partie de P3 réalisée avant P3a)
+
+**Ce que c'est.** Le critère de saturation de 4.2 et P3.6 : le **débit traité** (réponses sans erreur technique) cesse de suivre la **charge présentée alignée** (F1). Cas visé : une cible qui plafonne (file d'attente, refus, erreurs rapides) pendant que LoadPilot continue d'envoyer davantage.
+
+**Ce qui est fait.** Même cadre que P3-ERR, P4-QI et CAP-OBS : calcul **à la lecture** sur l'historique P2, fonction pure, sans stockage ni migration ; aucun fichier V1 ni P2 modifié ; classes `SaturationSettings`, `SaturationWindow`, `SaturationCriterion`, `SaturationObservationService` du paquet `capacity.observation`, couvertes par `ObservationSeparationTest`. API : `GET /api/executions/{id}/saturation-observation`, `decisional: false`, libellé « Observation expérimentale V2 — saturation (le débit traité cesse de suivre la charge présentée), sans effet sur le statut de l'exécution ». Aucun affichage. La capacité soutenable (CAP-OBS) n'en tient pas encore compte : ce sera la version `CAP-2`, dans un commit séparé.
+
+**Règles (version `SAT-1`, provisoire)**
+
+| Élément | Règle |
+|---|---|
+| Débit traité T | (opérations hors `NOT_SENT` et `INTERRUPTED` − erreurs techniques) / durée de la fenêtre |
+| Charge présentée alignée E_al | lancements par seconde du détail P2 (`launched_count`), sur [t0 − L̄, t1 − L̄[, au prorata, divisés par la durée ; L̄ = temps de réponse moyen exact de la fenêtre |
+| Efficacité η | T / E_al de la fenêtre k |
+| Verdict de k (k ≥ 13) | régression de T sur E_al sur le bloc [k − 5, k] : **V** si pente < 0,5 **et** η < 0,9, sinon F |
+| Non jugée, dans l'ordre de P3.6 | NA si k < 13 ; DM si une fenêtre du bloc est absente, partielle ou a moins de 20 résultats ; NA si une fenêtre du bloc est **limitée par LoadPilot** (P4-QI) ; NA si E_al varie de moins de **10 req/s** sur le bloc |
+| Série | règle G = 2, même automate que P3-ERR ; NA et DM comptent de la même façon |
+| Genou | ajustement en deux segments continus (T = a + b·E + c·(E − E_h)₊) sur les fenêtres utilisables de 8 à la confirmation, au moins 2 points de chaque côté ; **genou = première fenêtre après la rupture de pente**, début de l'anomalie |
+| Plateau | médiane de T entre le genou et la confirmation |
+| Série en cours à l'arrêt | jamais un point : `IN_CONFIRMATION`, état `TRUNCATED_BY_V1_STOP`, genou et plateau observés jusqu'à la dernière fenêtre vraie |
+| Indices, sans verdict | file qui se remplit : pente de « en vol / E_al » sur le bloc > 3 erreurs standard ; requêtes auxiliaires « à confirmer » si leur part dépasse 5 % et varie de plus de 20 % de sa valeur haute sur le bloc (3.3, règle 5) |
+
+**Écarts validés le 31/12/2026**
+
+- **Variation de charge : 10 req/s seulement**, sans le terme « 20 % de la moyenne » de 4.2 et P3.6. Sur 6 fenêtres, la montée ne couvre que 25 × la vitesse ; avec ce terme, la saturation devenait non jugeable au-delà d'environ 125 × la vitesse (125 req/s à 1 req/s par seconde). Dans Démo 5, les fenêtres 35 à 62 passaient en NA sur un plateau évident (pente ≈ 0, η de 0,21 à 0,12). Les maintiens, les paliers et LoadPilot bloqué restent écartés par le seuil de 10 req/s et par P4-QI.
+- **Indice de file normalisé** : la pente des requêtes en vol seules (4.2) était vraie sur toute montée saine, puisque les requêtes en vol montent avec le débit (loi de Little) ; c'était le cas des fenêtres 13 à 16 de Démo 3. La pente de « en vol / charge présentée », c'est-à-dire du temps passé dans le système, n'est vraie que quand ce temps augmente.
+- **Genou** : 4.2 ne fixait pas la convention ; c'est la première fenêtre après la rupture de pente, pour que le début de l'anomalie soit une fenêtre déjà hors de la droite.
+- L'erreur standard de la pente est donnée, à titre d'information seulement : une règle fondée sur elle a été abandonnée (4.2).
+
+**Mesures sur les trois exécutions disponibles** (31/12/2026, mesures de version 1, cibles simulées ; Java et essai Python indépendant identiques)
+
+| Exécution | Résultat | Détail | Vérité terrain |
+|---|---|---|---|
+| **Démo 5** (500 au-delà de 60 req/s, R4) | **saturation confirmée** | premier vrai en fenêtre 16, confirmation en 18 ; genou en **fenêtre 14** (67,3 req/s présentées) ; plateau **59,6 req/s** ; pentes 1,02 puis 0,04 | plateau à 60 |
+| **Démo 3** (429 au-delà de 80, R5) | **en cours de confirmation** (1 sur 3), `TRUNCATED_BY_V1_STOP` | fenêtre 26 vraie (pente 0,32, η 0,835) ; genou observé en fenêtre 24 ; plateau observé **79,2** | plateau à 80 |
+| **Démo 4** (capacité de 50, Session + CSRF, R8) | **aucune saturation** | fenêtres 13 à 17 : pente ≈ 1 ; **fenêtres 18 à 21 : NA, limitées par LoadPilot** ; indice de file vrai en 20 et 21 | `delay` ne plafonne pas |
+
+- Démo 3 ne peut pas être confirmée en P3, comme prévu (P3.13, point 10). Le genou de Démo 5 (14) est aussi le début des erreurs (P3-ERR).
+- **Protection par P4-QI** (contre-essai sans l'exclusion) : dans Démo 4, la fenêtre 20 sortait **vraie** à tort (pente 0,18, erreur standard 0,37), au moment où les requêtes auxiliaires s'envolent (32, 78 puis 104 par fenêtre). Avec P4-QI, elle n'est pas jugée.
+- Le vrai cas de file d'attente (R3, `queue`) n'a aucune exécution avec historique P2 ; il reste à mesurer.
+
+**Tests** : `SaturationCriterionTest` (alignement au prorata, moindres carrés, plateau synthétique à 60 req/s confirmé en 18 avec genou en 14, NA avant le premier bloc et en maintien, charge élevée toujours jugée, DM avant NA, fenêtres limitées sans faux plateau, série en cours, fenêtre absente, indice de file faux sur une montée saine, garde-fou des auxiliaires), `SaturationObservationServiceTest` (lecture du détail par seconde et des comptes, P4-QI réel, états et notes), `SaturationObservationEndpointTest` (historique réellement enregistré en H2 : traité plafonné à 30 req/s par des 500 rapides, confirmation en 15, genou en 11, plateau 30 ; statut de l'exécution inchangé).
 
 #### P3.12 Calibrage de conception D-ERR et C_eff (24/12/2026)
 

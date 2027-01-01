@@ -80,6 +80,7 @@ public class ExecutionController {
     private final com.loadpilot.backend.service.execution.capacity.observation.ErrorObservationService errorObservationService;
     private final com.loadpilot.backend.service.execution.capacity.observation.InjectionFidelityService injectionFidelityService;
     private final com.loadpilot.backend.service.execution.capacity.observation.SustainableCapacityService sustainableCapacityService;
+    private final com.loadpilot.backend.service.execution.capacity.observation.SaturationObservationService saturationObservationService;
 
     @GetMapping
     @Operation(summary = "Lister les executions", description = "Filtrable par scenarioId, les plus recentes en premier.")
@@ -294,6 +295,16 @@ public class ExecutionController {
     @ApiResponse(responseCode = "404", description = "Execution introuvable")
     public com.loadpilot.backend.dto.response.SustainableCapacityResponse sustainableCapacity(@PathVariable UUID id) {
         return sustainableCapacityService.observe(id);
+    }
+
+    @GetMapping("/{id}/saturation-observation")
+    @Operation(summary = "Observation experimentale du critere de saturation (mode stress V2, non decisionnelle)",
+            description = "Calculee a la lecture sur l'historique des fenetres, avec des seuils provisoires : pente du debit "
+                    + "traite sur la charge presentee alignee par bloc de 6 fenetres, efficacite, series, genou et plateau ; "
+                    + "blocs limites par LoadPilot non juges. decisional = false : sans aucun effet sur le statut de l'execution.")
+    @ApiResponse(responseCode = "404", description = "Execution introuvable")
+    public com.loadpilot.backend.dto.response.SaturationObservationResponse saturationObservation(@PathVariable UUID id) {
+        return saturationObservationService.observe(id);
     }
 
     @GetMapping("/{id}/results/{resultId}/detail")
